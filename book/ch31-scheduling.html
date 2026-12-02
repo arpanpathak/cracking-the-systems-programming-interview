@@ -1,0 +1,865 @@
+<!DOCTYPE HTML>
+<html lang="en" class="coal sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Scheduling jobs by policy - Cracking the Systems Programming Interview</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="Rust from data structures to the kernel boundary">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-e96d0476.css">
+        <link rel="stylesheet" href="css/chrome-d279d366.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="theme/custom-36d419d6.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "coal";
+            const default_dark_theme = "coal";
+            window.path_to_searchindex_js = "searchindex-15058108.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-2a7b7fe2.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('coal')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Cracking the Systems Programming Interview</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/tree/prep-v2/cracking-the-systems-programming-interview" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <img class="plate" src="art/ch31.png" alt="Dispatcher, the robot who picks the next job by rank, beside a rack of job tickets sorted by rank that feeds two worker bots">
+<h1 id="scheduling-jobs-by-policy"><a class="header" href="#scheduling-jobs-by-policy">Scheduling jobs by policy</a></h1>
+<div class="covers" markdown="1">
+<p>This chapter covers</p>
+<ul>
+<li>Separating scheduling policy from dispatch mechanics by projecting policies onto a single min-heap sort key</li>
+<li>Quantum-bounded preemption and how round-robin and SRTF emerge from re-queuing timestamps</li>
+<li>Evaluating mean turnaround time across FCFS, SJF/SRTF, and priority policies</li>
+<li>Extending the priority heap to concurrent OS worker threads under <code>thread::scope</code></li>
+<li>Replacing panic-on-poison <code>.unwrap()</code> calls with value-based error propagation and analyzing handle-dropping semantics</li>
+</ul>
+</div>
+
+<p>Whenever the number of runnable tasks exceeds the available processor cores, a <strong>scheduler</strong> must arbitrate access
+to compute resources by deciding which job executes next and for how long. Section 15.6 examined round-robin
+time-slicing, which allocates equal processor shares to every runnable task. Real systems also schedule by intrinsic
+job attributes such as estimated service time or static urgency.</p>
+<p>Rather than writing a separate queue structure for every discipline, production dispatchers isolate <strong>mechanism</strong>
+(an ordered runqueue supporting logarithmic extraction of the minimum key) from <strong>policy</strong> (a ranking function that
+maps job metadata to an ordering key). This chapter formalizes that separation over Rust’s <code>BinaryHeap</code> (chapter 5),
+first on a single simulated CPU with a discrete quantum and then across concurrent worker threads sharing a
+mutex-protected priority queue.</p>
+<h2 id="311-scheduling-policies-on-one-cpu"><a class="header" href="#311-scheduling-policies-on-one-cpu">31.1 Scheduling policies on one CPU</a></h2>
+<p><strong>Problem formulation.</strong> Consider a single processor servicing a static batch of <em>n</em> jobs arriving simultaneously at
+logical clock <code>t = 0</code>. Each job <em>j</em> carries an identifier, a total CPU burst duration <code>time</code>, and a static integer
+<code>priority</code> (where smaller integers denote higher urgency). Execution proceeds in bounded slices of at most one
+<strong>quantum</strong> <em>q</em>: once a job consumes <em>q</em> clock units without finishing, the dispatcher preempts it and returns it to
+the ready set. We evaluate three classical arbitration policies:</p>
+<ul>
+<li><strong>First come, first served (FCFS):</strong> selects the job that has resided longest in the ready set.</li>
+<li><strong>Shortest job first (SJF):</strong> selects the job with the smallest remaining CPU burst.</li>
+<li><strong>Priority scheduling:</strong> selects the job with the smallest priority number.</li>
+</ul>
+<p>Applied to the four-job workload <code>a</code> (burst 5, priority 2), <code>b</code> (burst 2, priority 3), <code>c</code> (burst 3, priority 1),
+and <code>d</code> (burst 4, priority 1) under quantum <code>q = 2</code>, FCFS and SJF both complete the jobs in order <code>b, c, d, a</code>,
+whereas priority scheduling completes them in order <code>c, d, a, b</code>.</p>
+<p><strong>Baseline complexity.</strong> Storing runnable jobs in an unsorted <code>Vec</code> and performing a linear scan prior to each
+dispatch requires O(<em>n</em>) comparisons per slice. Over a schedule spanning <em>s</em> total slices, dispatch overhead scales
+as O(<em>s</em> × <em>n</em>).</p>
+<p><strong>Unified heap architecture.</strong> Projecting every policy onto a scalar <strong>rank</strong> allows a single binary min-heap of
+4-tuples <code>(rank, queued_at, index, time_left)</code> to serve all three disciplines. Because Rust compares tuples
+lexicographically from left to right (section 5.3.1), the heap enforces a strict total order: <code>rank</code> governs primary
+selection, <code>queued_at</code> (the logical clock instant at which the entry entered the heap) breaks ties in FIFO order so
+longer-waiting jobs run first, and the immutable input <code>index</code> breaks any residual tie deterministically. On each
+dispatch step, the scheduler extracts the minimum tuple in O(log <em>n</em>) time, advances the logical clock by
+<code>min(time_left, q)</code>, and reinserts unfinished jobs with an updated rank and <code>queued_at = clock</code>.</p>
+<h3 id="3111-unifying-three-policies-through-a-single-rank"><a class="header" href="#3111-unifying-three-policies-through-a-single-rank">31.1.1 Unifying three policies through a single rank</a></h3>
+<p>The <code>Policy::rank</code> method translates each discipline into an integer key computed from remaining burst and static
+priority:</p>
+<ul>
+<li><strong>FCFS as round-robin (<code>Policy::Fcfs =&gt; 0</code>).</strong> Assigning every job the constant rank <code>0</code> collapses primary key
+ordering and delegates selection entirely to <code>(queued_at, index)</code>. When a job exhausts its quantum and re-enters
+the heap stamped with the current clock, its timestamp strictly exceeds that of every waiting entry, placing it
+at the tail of the ready order. Combining a constant rank with quantum preemption therefore reproduces
+<strong>round-robin</strong> rotation (section 15.6) without a dedicated ring queue.</li>
+<li><strong>Preemptive SJF as SRTF (<code>Policy::Sjf =&gt; remaining</code>).</strong> Because the dispatcher recomputes <code>rank</code> on every
+reinsertion using the decremented <code>time_left</code>, a partially executed job competes with its remaining burst rather
+than its original length. This preemptive refinement is <strong>shortest remaining time first (SRTF)</strong>.</li>
+<li><strong>Strict priority with fair intra-level rotation (<code>Policy::Priority =&gt; priority</code>).</strong> Ranking by static priority
+dispatches urgent jobs ahead of lower-priority work. Jobs sharing the same priority value tie on the first tuple
+component and fall back to <code>queued_at</code>, cycling in round-robin fashion within their priority band. In our
+workload, jobs <code>c</code> and <code>d</code> (both priority 1) alternate slices until both retire.</li>
+</ul>
+<h3 id="3112-quantum-preemption-and-turnaround-analysis"><a class="header" href="#3112-quantum-preemption-and-turnaround-analysis">31.1.2 Quantum preemption and turnaround analysis</a></h3>
+<p>Upon popping <code>(.., index, left)</code> from the min-heap, the dispatcher compares <code>left</code> against <code>quantum</code> via
+<code>left.cmp(&amp;quantum)</code> and branches across two exhaustive cases:</p>
+<ol>
+<li><strong><code>Ordering::Greater</code> (preemption):</strong> More than one quantum of work remains. The dispatcher advances <code>clock</code> by
+<code>quantum</code>, decrements <code>left</code> by <code>quantum</code>, recomputes <code>policy.rank(left, job.priority)</code>, and pushes the updated
+entry back onto the heap stamped with the new <code>clock</code>.</li>
+<li><strong><code>Ordering::Less | Ordering::Equal</code> (completion):</strong> The job finishes within the current slice. The dispatcher
+advances <code>clock</code> by <code>left</code> and invokes <code>(jobs[index].run)()</code> to record its output.</li>
+</ol>
+<p>Tracing the eight heap extractions under <code>Policy::Sjf</code> demonstrates how recomputing the rank upon preemption keeps
+nearly finished jobs at the root of the heap:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Pop</th><th>Entry popped</th><th>Job</th><th>Clock after the slice</th><th>Entry pushed back</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><code>(2, 0, 1, 2)</code></td><td>b</td><td>2</td><td>b completes</td></tr>
+<tr><td>2</td><td><code>(3, 0, 2, 3)</code></td><td>c</td><td>4</td><td><code>(1, 4, 2, 1)</code></td></tr>
+<tr><td>3</td><td><code>(1, 4, 2, 1)</code></td><td>c</td><td>5</td><td>c completes</td></tr>
+<tr><td>4</td><td><code>(4, 0, 3, 4)</code></td><td>d</td><td>7</td><td><code>(2, 7, 3, 2)</code></td></tr>
+<tr><td>5</td><td><code>(2, 7, 3, 2)</code></td><td>d</td><td>9</td><td>d completes</td></tr>
+<tr><td>6</td><td><code>(5, 0, 0, 5)</code></td><td>a</td><td>11</td><td><code>(3, 11, 0, 3)</code></td></tr>
+<tr><td>7</td><td><code>(3, 11, 0, 3)</code></td><td>a</td><td>13</td><td><code>(1, 13, 0, 1)</code></td></tr>
+<tr><td>8</td><td><code>(1, 13, 0, 1)</code></td><td>a</td><td>14</td><td>a completes</td></tr>
+</tbody>
+</table>
+</div>
+<p>At pop 3, <code>c</code> re-emerges ahead of <code>d</code>’s <code>(4, 0, 3, 4)</code> because its remaining work has dropped to 1, lowering its
+rank below <code>d</code>’s initial burst of 4. Figure 31.1 contrasts the resulting Gantt timelines across all three policies.</p>
+<figure>
+<img src="figures/ch31-quantum-schedule.svg" alt="Three timelines from clock 0 to 14, one per policy. Policy::Fcfs runs a, b, c, d, a, c, d, a, and the jobs finish as b at 4, c at 11, d at 13 and a at 14. Policy::Sjf runs b, c, c, d, d, a, a, a, and the jobs finish as b at 2, c at 5, d at 9 and a at 14. Policy::Priority runs c, d, c, d, a, a, a, b, and the jobs finish as c at 5, d at 7, a at 12 and b at 14.">
+<figcaption><b>Figure 31.1</b> The slices executed under each policy with a quantum of 2. Under <code>Policy::Fcfs</code>, the jobs take turns in round-robin order.</figcaption>
+</figure>
+<p>A standard metric for batch scheduling efficiency is <strong>turnaround time</strong>, defined as
+<code>T_turnaround = T_completion - T_arrival</code>. Because every job in this static workload arrives at <code>t = 0</code>, each job’s
+completion clock equals its turnaround time:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Policy</th><th>Completion times</th><th>Mean turnaround time</th></tr>
+</thead>
+<tbody>
+<tr><td>FCFS</td><td>b 4, c 11, d 13, a 14</td><td>(4 + 11 + 13 + 14) / 4 = 10.5</td></tr>
+<tr><td>SJF</td><td>b 2, c 5, d 9, a 14</td><td>(2 + 5 + 9 + 14) / 4 = 7.5</td></tr>
+<tr><td>Priority</td><td>c 5, d 7, a 12, b 14</td><td>(5 + 7 + 12 + 14) / 4 = 9.5</td></tr>
+</tbody>
+</table>
+</div>
+<p>SJF attains the minimal mean turnaround time (7.5), illustrating a classical theorem of scheduling theory: for any
+static job set arriving simultaneously, servicing jobs in non-decreasing order of processing time minimizes average
+turnaround time because every short job retires early rather than accumulating wait latency behind longer jobs.
+Round-robin yields the highest mean (10.5) because interleaving partial progress across all four jobs defers three
+of the four completions past clock 11, trading throughput efficiency for bounded interactive response time.</p>
+<h3 id="3113-the-program"><a class="header" href="#3113-the-program">31.1.3 The program</a></h3>
+<p class="listing"><b>Listing 31.1</b> A scheduler with 3 policies and a quantum, on 1 heap. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/shortest_job_first_scheduling.rs">src/bin/shortest_job_first_scheduling.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::{Ordering::*, Reverse},
+    collections::BinaryHeap,
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+} // Smaller priotiy means higher
+type JobState = Reverse&lt;(u32, u32, usize, u32)&gt;; // (rank, queued at, index, time left), smallest pops first
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], quantum: u32, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T,
+{
+    let mut clock = 0;
+    let mut heap = jobs
+        .iter()
+        .enumerate()
+        .map(|(index, job)| Reverse((policy.rank(job.time, job.priority), clock, index, job.time)))
+        .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;();
+
+    let mut results = Vec::with_capacity(jobs.len());
+    while let Some(Reverse((.., index, left))) = heap.pop() {
+        match left.cmp(&amp;quantum) {
+            Greater =&gt; {
+                clock += quantum;
+                let left = left - quantum;
+                heap.push(Reverse((
+                    policy.rank(left, jobs[index].priority),
+                    clock,
+                    index,
+                    left,
+                )));
+            }
+            Less | Equal =&gt; {
+                clock += left;
+                results.push((jobs[index].run)());
+            }
+        }
+    }
+    results
+}
+
+fn main() {
+    let job = |name, time, priority| Job {
+        run: move || format!("{name} done"),
+        time,
+        priority,
+    };
+    let jobs = [
+        job("a", 5, 2),
+        job("b", 2, 3),
+        job("c", 3, 1),
+        job("d", 4, 1),
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin shortest_job_first_scheduling
+fcfs     ["b done", "c done", "d done", "a done"]
+sjf      ["b done", "c done", "d done", "a done"]
+priority ["c done", "d done", "a done", "b done"]
+</code></pre>
+<p>Notable structural properties of Listing 31.1:</p>
+<ul>
+<li><strong>Min-heap inversion.</strong> <code>std::collections::BinaryHeap</code> implements a max-heap; wrapping each 4-tuple in
+<code>std::cmp::Reverse</code> reverses its <code>Ord</code> relation at zero runtime cost so <code>pop()</code> always yields the minimal tuple
+(section 5.3.2).</li>
+<li><strong>Deterministic initial ordering.</strong> Seeding every entry with <code>queued_at = 0</code> ensures that ties among initial
+entries break strictly by input <code>index</code>.</li>
+<li><strong>Irrelevant-field elision.</strong> Destructuring <code>while let Some(Reverse((.., index, left))) = heap.pop()</code> discards
+the sort keys (<code>rank</code> and <code>queued_at</code>) via the <code>..</code> rest pattern once extraction has already used them.</li>
+<li><strong>Logical-clock simulation.</strong> The loop advances a virtual counter without blocking any OS thread, deferring
+invocation of each job closure until its terminal slice. Section 31.2 transitions from simulated time to real
+concurrent execution.</li>
+<li><strong>Starvation under dynamic arrivals.</strong> Because Listing 31.1 processes a closed static batch, every job eventually
+terminates. In an open system receiving a steady stream of short or high-priority tasks, SJF and strict priority
+scheduling can delay long or low-priority work indefinitely, a liveness failure known as <strong>starvation</strong>.</li>
+</ul>
+<p><strong>Complexity.</strong> A job of duration <em>t</em> undergoes <code>⌈t / q⌉</code> dispatches. Across <em>s</em> total slices and <em>n</em> jobs, the
+heap performs <em>s</em> removals and at most <em>s</em> insertions, requiring O(<em>s</em> log <em>n</em>) time and O(<em>n</em>) auxiliary space.</p>
+<h2 id="312-workers-that-pop-from-a-priority-heap"><a class="header" href="#312-workers-that-pop-from-a-priority-heap">31.2 Workers that pop from a priority heap</a></h2>
+<p>Replacing the simulated processor of section 31.1 with multiple OS worker threads shifts the problem from logical
+time-slicing to concurrent dispatch synchronization. Before spawning workers, the scheduler constructs a single
+<code>Mutex&lt;BinaryHeap&lt;JobState&gt;&gt;</code> populated with the entire batch. A fixed cohort of worker threads then loops,
+acquiring the heap mutex solely to extract the lowest-ranked job before executing that job concurrently without
+holding any lock. Two implementations follow: version 1 panics on poisoned mutexes via <code>.unwrap()</code>, while version 2
+surfaces lock failures through <code>Result</code> and <code>?</code>.</p>
+<p><strong>Problem formulation.</strong> Two worker threads execute the four jobs <code>a</code>, <code>b</code>, <code>c</code>, and <code>d</code> from section 31.1. Each
+closure now simulates real compute latency by sleeping for 50, 20, 30, or 40 ms before returning its identifier,
+while retaining its static metadata (<code>time</code> of 5, 2, 3, or 4 and <code>priority</code> of 2, 3, 1, or 1). The scheduler returns
+results in the chronological order in which workers complete them.</p>
+<p><strong>Concurrency architecture.</strong> Whereas the general-purpose thread pools of sections 18.2 through 18.7 ingest
+unbounded work streams over channels and block idle workers on condition variables, a fixed-batch scheduler knows
+its entire workload before startup. Consequently, an empty heap signals permanent termination rather than transient
+idleness. Each queue entry has type <code>Reverse((u32, Duration, usize))</code>, pairing <code>rank</code> with the elapsed duration
+since <code>start</code> measured via <code>std::time::Instant</code>, a monotonic clock immune to wall-clock adjustments. Populating
+entries in slice order establishes non-decreasing timestamps that preserve input order on rank ties. Launching
+workers inside <code>std::thread::scope</code> (section 16.1.3) establishes a lexical join barrier: because the scope blocks
+until every worker exits, workers borrow <code>jobs</code>, <code>heap</code>, and <code>results</code> directly from <code>schedule</code>’s stack frame
+without reference-counted <code>Arc</code> wrappers.</p>
+<h3 id="3121-version-1-with-unwrap"><a class="header" href="#3121-version-1-with-unwrap">31.2.1 Version 1, with <code>unwrap</code></a></h3>
+<p>Listing 31.2 presents the initial scoped-thread implementation using <code>.unwrap()</code>.</p>
+<p class="listing"><b>Listing 31.2</b> 2 workers that pop jobs from a priority heap. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/multi_thread_job_scheduling.rs">src/bin/multi_thread_job_scheduling.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+// Reverse&lt;(rank, time queued, job_index)&gt;
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now();
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let next = heap.lock().unwrap().pop();
+                    let Some(Reverse((.., index))) = next else {
+                        break;
+                    };
+                    let out = (jobs[index].run)();
+                    results.lock().unwrap().push(out);
+                }
+            });
+        }
+    });
+
+    results.into_inner().unwrap()
+}
+
+fn main() {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin multi_thread_job_scheduling
+fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>Each iteration of a worker loop executes three strictly separated phases:</p>
+<ol>
+<li><strong>Bounded critical section for extraction.</strong> The statement <code>let next = heap.lock().unwrap().pop();</code> acquires the
+heap mutex, removes the highest-priority entry, and drops the temporary <code>MutexGuard</code> at the terminating
+semicolon. Releasing the lock before executing the job preserves parallelism across workers, avoiding the
+lock-serialization defect diagnosed in section 18.3.</li>
+<li><strong>Termination check.</strong> When <code>next</code> is <code>None</code>, the <code>let ... else</code> statement exits the loop via <code>break</code>,
+terminating the worker thread cleanly.</li>
+<li><strong>Lock-free execution and synchronized collection.</strong> The worker invokes <code>(jobs[index].run)()</code> outside every
+critical section, then briefly acquires <code>results</code> to push the return value. Because workers append upon
+completion rather than dispatch, <code>results</code> records empirical completion order.</li>
+</ol>
+<p>Dispatch order and completion order decouple immediately once multiple workers execute variable-duration tasks in
+parallel (Figure 31.2). Under <code>Policy::Priority</code>, the two workers claim <code>c</code> (priority 1, 30 ms) and <code>d</code>
+(priority 1, 40 ms) at <code>t = 0</code>. At 30 ms, worker 1 retires <code>c</code> and dispatches <code>a</code> (priority 2, 50 ms), running it
+until 80 ms. At 40 ms, worker 2 retires <code>d</code> and dispatches <code>b</code> (priority 3, 20 ms), which finishes at 60 ms, 20 ms
+before the higher-priority job <code>a</code>. Static priority constrains admission order, not retirement order.</p>
+<figure>
+<img src="figures/ch31-heap-workers.svg" alt="Three timelines from 0 to 90 ms, each with 2 worker lanes. Policy::Fcfs pops a, b, c, d: worker 1 runs a from 0 to 50 and d from 50 to 90, worker 2 runs b from 0 to 20 and c from 20 to 50, and a and c both end at 50 ms. Policy::Sjf pops b, c, d, a: worker 1 runs b from 0 to 20 and d from 20 to 60, worker 2 runs c from 0 to 30 and a from 30 to 80, so the results are b, c, d, a. Policy::Priority pops c, d, a, b: worker 1 runs c from 0 to 30 and a from 30 to 80, worker 2 runs d from 0 to 40 and b from 40 to 60, so the results are c, d, b, a.">
+<figcaption><b>Figure 31.2</b> 2 workers and 4 jobs under each policy. The pop order follows the rank; the order of the results follows the completion times.</figcaption>
+</figure>
+<p>Parallel completion times also introduce timing-dependent nondeterminism. Under <code>Policy::Fcfs</code>, worker 1 finishes
+<code>a</code> at roughly 50 ms while worker 2 finishes <code>b</code> (20 ms) followed by <code>c</code> (30 ms), arriving at the same 50 ms
+boundary. Whichever thread wins the <code>results</code> mutex appends first: across 30 consecutive runs, the binary produced
+<code>["b", "a", "c", "d"]</code> 27 times and <code>["b", "c", "a", "d"]</code> 3 times. Under SJF and priority scheduling, all
+completion timestamps are separated by at least 10 ms, yielding identical outputs across all 30 runs.</p>
+<p>Type-system and synchronization invariants in Listing 31.2:</p>
+<ul>
+<li><strong><code>F: Fn() -&gt; T + Sync</code>.</strong> Every worker invokes job closures through the shared immutable slice <code>&amp;jobs</code>. Sending
+a shared reference <code>&amp;[Job&lt;F&gt;]</code> across thread boundaries requires <code>Job&lt;F&gt;: Sync</code>, which in turn requires <code>F: Sync</code>
+(section 16.1.4).</li>
+<li><strong><code>T: Send</code>.</strong> Each worker constructs a <code>T</code> on its own thread and moves it into the shared <code>results</code> vector that
+the calling thread later consumes, requiring ownership transfer across threads.</li>
+<li><strong>Zero-cost lock unwrapping.</strong> Once <code>thread::scope</code> returns, static borrow rules guarantee no concurrent handle to
+<code>results</code> survives. Calling <code>results.into_inner()</code> consumes the <code>Mutex</code> by value and retrieves the underlying
+<code>Vec&lt;T&gt;</code> without invoking a lock syscall.</li>
+<li><strong>Mutex poisoning.</strong> Calling <code>.unwrap()</code> on <code>lock()</code> or <code>into_inner()</code> panics if the mutex is poisoned, a state
+entered only when another thread panics while holding the guard (section 16.6).</li>
+</ul>
+<h3 id="3122-version-2-errors-as-values"><a class="header" href="#3122-version-2-errors-as-values">31.2.2 Version 2: errors as values</a></h3>
+<p>Library code should report synchronization failures to callers rather than aborting through <code>.unwrap()</code>. Version 2
+introduces the alias <code>type ScheduledJob&lt;T, E&gt; = Result&lt;Vec&lt;T&gt;, E&gt;</code>, updates <code>schedule</code> to return
+<code>ScheduledJob&lt;T, String&gt;</code>, and changes <code>main</code> to return <code>Result&lt;(), String&gt;</code>. All domain types, job definitions, and
+console output stay unchanged; only <code>schedule</code> changes (Listing 31.3).</p>
+<p class="listing"><b>Listing 31.3</b> <code>schedule</code> with errors returned as values (lines 35 to 76). <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/job_scheduling_worker_with_error_propagation.rs">src/bin/job_scheduling_worker_with_error_propagation.rs</a></p>
+
+<pre><code class="language-rust">fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; ScheduledJob&lt;T, String&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now(); // Monotonic Clock which never goes backward.
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| -&gt; Result&lt;(), String&gt; {
+                loop {
+                    let Reverse((.., index)) = heap
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .pop()
+                        .ok_or("worker polled an empty queue")?;
+
+                    let out = (jobs[index].run)();
+                    results
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .push(out);
+                }
+            });
+        }
+    });
+
+    heap.into_inner()
+        .map_err(|e| e.to_string())?;
+    results
+        .into_inner()
+        .map_err(|e| e.to_string())
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin job_scheduling_worker_with_error_propagation
+fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>Annotating each worker closure with <code>-&gt; Result&lt;(), String&gt;</code> enables fallible <code>?</code> propagation across the loop body,
+yielding two distinct exit paths:</p>
+<ol>
+<li><strong>Poisoned mutex.</strong> <code>heap.lock()</code> or <code>results.lock()</code> returns <code>Err(PoisonError)</code>. Chaining
+<code>.map_err(|e| e.to_string())?</code> translates the lock error into an owned <code>String</code> and aborts the worker loop.</li>
+<li><strong>Exhausted queue.</strong> <code>pop()</code> yields <code>None</code>, which <code>.ok_or("worker polled an empty queue")</code> promotes to
+<code>Err(&amp;str)</code>. The <code>?</code> operator converts <code>&amp;str</code> into <code>String</code> through <code>From</code> and exits the closure cleanly,
+eliminating the need for an explicit <code>break</code>.</li>
+</ol>
+<p>Notice a subtle interaction with <code>std::thread::scope</code>. Every call to <code>s.spawn</code> returns a <code>ScopedJoinHandle&lt;Result&lt;(), String&gt;&gt;</code>,
+which Listing 31.3 drops immediately. Although <code>thread::scope</code> guarantees that every spawned thread joins before the
+scope exits, dropping the handles discards each closure’s <code>Result</code>. Inside the scope, a worker that terminates due
+to a poisoned mutex is therefore indistinguishable from one that drains an empty queue. Error reporting to the
+caller of <code>schedule</code> instead relies on the post-scope <code>heap.into_inner()</code> and <code>results.into_inner()</code> checks, which
+inspect both mutexes for poison and propagate any <code>Err</code> through <code>?</code>.</p>
+<p>Neither version intercepts panics originating inside a user job closure. When a scoped worker panics and its
+<code>ScopedJoinHandle</code> is not manually joined, <code>thread::scope</code> waits for all sibling workers to finish and then resumes
+the panic on the calling thread.</p>
+<p><strong>Complexity.</strong> Building the binary heap via <code>collect</code> takes O(<em>n</em>) time using Floyd’s linear-time heapification,
+and each of the <em>n</em> extractions costs O(log <em>n</em>) under the heap lock. Given <em>w</em> workers and uniform job duration
+<em>d</em>, wall-clock completion time approaches <code>⌈n / w⌉ × d</code>, bounded by lock contention when <em>d</em> approaches the cost
+of mutex acquisition.</p>
+<h2 id="313-the-complete-files"><a class="header" href="#313-the-complete-files">31.3 The complete files</a></h2>
+<p>Listing 31.4 reproduces version 2 in full, including <code>main</code> and the four-job benchmark workload.</p>
+<p class="listing"><b>Listing 31.4</b> Version 2, with errors returned as values. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/job_scheduling_worker_with_error_propagation.rs">src/bin/job_scheduling_worker_with_error_propagation.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+type ScheduledJob&lt;T, E&gt; = Result&lt;Vec&lt;T&gt;, E&gt;;
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; ScheduledJob&lt;T, String&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now(); // Monotonic Clock which never goes backward.
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| -&gt; Result&lt;(), String&gt; {
+                loop {
+                    let Reverse((.., index)) = heap
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .pop()
+                        .ok_or("worker polled an empty queue")?;
+
+                    let out = (jobs[index].run)();
+                    results
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .push(out);
+                }
+            });
+        }
+    });
+
+    heap.into_inner()
+        .map_err(|e| e.to_string())?;
+    results
+        .into_inner()
+        .map_err(|e| e.to_string())
+}
+
+fn main() -&gt; Result&lt;(), String&gt; {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs)?);
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf)?);
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority)?);
+    Ok(())
+}</code></pre>
+<div class="summary" markdown="1">
+<h2 id="summary"><a class="header" href="#summary">Summary</a></h2>
+<ul>
+<li>Projecting scheduling policies onto a scalar rank unifies FCFS, SJF/SRTF, and priority scheduling over a single
+binary min-heap of <code>(rank, queued_at, index, time_left)</code> tuples.</li>
+<li>Under quantum-bounded preemption, stamping reinserted jobs with the current logical clock places them behind
+every waiting entry of equal rank, deriving round-robin rotation directly from FCFS.</li>
+<li>For a static simultaneous arrival set, servicing the shortest remaining burst first minimizes mean turnaround
+time (7.5 versus 9.5 for priority scheduling and 10.5 for round-robin on the section 31.1 workload).</li>
+<li>Scoped worker threads can share a <code>Mutex&lt;BinaryHeap&lt;_&gt;&gt;</code> concurrently when each worker confines its critical
+section to the pop statement; policy dictates dispatch order, while job durations and worker count dictate
+completion order.</li>
+<li>Dropping a <code>ScopedJoinHandle</code> inside <code>thread::scope</code> discards the worker closure’s <code>Result</code>; reporting
+individual worker errors requires collecting and joining every handle explicitly.</li>
+</ul>
+</div>
+
+<h2 id="exercises"><a class="header" href="#exercises">Exercises</a></h2>
+<ol>
+<li>Extend <code>Job</code> in Listing 31.1 with an explicit arrival timestamp so jobs enter the min-heap only once the logical
+clock reaches their arrival time. Compute each job’s turnaround time (<code>completion - arrival</code>) and compare mean
+turnaround across all three policies.</li>
+<li>Construct an arrival stream that injects a unit-length job (<code>time = 1</code>) on every slice and demonstrate
+indefinite starvation of a length-8 job under <code>Policy::Sjf</code>. Implement <strong>aging</strong> by subtracting accrued waiting
+time from each job’s rank, and verify that the length-8 job completes.</li>
+<li>Run Listing 31.2 with <code>workers</code> set to 1, 2, and 4 under all three policies. Record the completion sequences and
+sketch the corresponding multi-lane execution timelines modeled on Figure 31.2.</li>
+<li>Collect every <code>ScopedJoinHandle</code> returned by <code>s.spawn</code> in Listing 31.3, return <code>Ok(())</code> on an empty heap so
+normal worker exit is distinct from failure, and join all handles so <code>schedule</code> propagates the first worker
+error directly.</li>
+</ol>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="ch30-drills.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="ch32-sweep-line.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="ch30-drills.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="ch32-sweep-line.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-09f2665d.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="theme/anim-4192821e.js"></script>
+        <script src="theme/book-ui-621ed017.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "searchindex-2aec79a0.js";
+            window.path_to_searchindex_js = "searchindex-15058108.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-c196c8a9.js"></script>
+        <script src="toc-2a7b7fe2.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -1819,6 +1819,85 @@ traversal time is O(n), with up to O(n) pending references for a wide tree. Call
 many children, so an individual call can take more than constant time. The example doubles each
 visited value through <code>map</code>.</p>
 <p>The <a href="#tree-iterator-complete-program">complete tree iterator program</a> below includes the example input and <code>main</code>.</p>
+<h3 id="1173-an-arena-tree-with-iterfrom_fn"><a class="header" href="#1173-an-arena-tree-with-iterfrom_fn">11.7.3 An arena tree with <code>iter::from_fn</code></a></h3>
+<p>Pointer-linked trees allocate or nest child structures directly inside parent nodes, coupling graph topology to
+ownership lifetimes. An <strong>arena</strong> representation decouples storage from topology by packing every <code>Node&lt;T&gt;</code> into
+a single contiguous <code>Vec&lt;Node&lt;T&gt;&gt;</code> and encoding parent-child edges as integer offsets (<code>usize</code>) into that backing
+vector. Rather than owning recursive child subtrees, each node stores <code>children: Vec&lt;usize&gt;</code>, and the tree tracks
+its entry point via <code>root: Option&lt;usize&gt;</code>.</p>
+<p>This flat layout pairs naturally with <code>std::iter::from_fn</code>, which synthesizes a stateful <code>Iterator</code> from a single
+closure without requiring a nominal <code>TreeIter</code> struct or a manual <code>impl Iterator</code> block. For the three-node tree
+rooted at index <code>0</code> with children <code>1</code> and <code>2</code>, preorder traversal yields <code>Root</code>, <code>Left Child</code>, and <code>Right Child</code>:</p>
+<pre><code class="language-rust">use std::iter;
+
+pub struct Node&lt;T&gt; {
+    pub value: T,
+    pub children: Vec&lt;usize&gt;,
+}
+
+pub struct Tree&lt;T&gt; {
+    pub arena: Vec&lt;Node&lt;T&gt;&gt;,
+    pub root: Option&lt;usize&gt;,
+}
+
+impl&lt;T&gt; Tree&lt;T&gt; {
+    pub fn dfs_iter(&amp;self) -&gt; impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt; {
+        // Automatically copies the Option&lt;usize&gt; out of &amp;self
+        let mut stack: Vec&lt;usize&gt; = self.root.into_iter().collect();
+
+        iter::from_fn(move || {
+            let current_idx = stack.pop()?;
+            let node = &amp;self.arena[current_idx];
+
+            // Reversing the reference iterator and extending the stack directly.
+            // Rust automatically handles the dereferencing here during extension.
+            stack.extend(node.children.iter().rev());
+
+            Some(node)
+        })
+    }
+}</code></pre>
+<p>Three standard-library mechanisms make <code>dfs_iter</code> concise while preserving Rust’s borrowing guarantees:</p>
+<ul>
+<li><strong>Closure-captured iterator state.</strong> <code>std::iter::from_fn</code> accepts any <code>FnMut() -&gt; Option&lt;T&gt;</code> closure and invokes
+it on each call to <code>Iterator::next</code>. Applying <code>move</code> transfers ownership of the local <code>stack: Vec&lt;usize&gt;</code> into
+the closure’s anonymous environment while capturing the shared reference <code>self: &amp;Tree&lt;T&gt;</code> by value (a cheap
+pointer copy). Lifetime elision on the return signature <code>impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt;</code> binds the returned
+iterator to the borrow of <code>self</code>, guaranteeing statically that the arena cannot be mutated or dropped while
+traversal is active.</li>
+<li><strong>Zero-or-one initialization via <code>Option::into_iter</code>.</strong> <code>Option&lt;T&gt;</code> implements <code>IntoIterator</code> as a collection of
+cardinality zero or one. Because <code>Option&lt;usize&gt;</code> implements <code>Copy</code>, <code>self.root.into_iter().collect()</code> copies the
+root handle out of <code>&amp;self</code> without moving from the tree, seeding <code>stack</code> with <code>[]</code> for an empty tree or <code>[0]</code>
+when a root exists.</li>
+<li><strong>Implicit copying through <code>Extend&lt;&amp;T&gt;</code>.</strong> Iterating over <code>node.children.iter().rev()</code> yields <code>&amp;usize</code>
+references, whereas <code>stack</code> holds owned <code>usize</code> indices. <code>stack.extend(...)</code> compiles without an explicit
+<code>.copied()</code> adapter because the standard library implements <code>Extend&lt;&amp;T&gt;</code> for <code>Vec&lt;T&gt;</code> whenever <code>T: Copy</code>. As in
+section 11.7.1, reversing the child slice places the leftmost child at the top of the LIFO stack so that the next
+<code>pop()</code> descends left-to-right.</li>
+</ul>
+<p>Tracing <code>dfs_iter</code> over the sample arena illustrates the stack transitions across all four calls to <code>next</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call to <code>next</code></th><th>Stack before</th><th>Popped</th><th>Pushed</th><th>Stack after</th><th>Yields</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><code>[0]</code></td><td>0</td><td>2, 1</td><td><code>[2, 1]</code></td><td><code>Root</code></td></tr>
+<tr><td>2</td><td><code>[2, 1]</code></td><td>1</td><td>nothing</td><td><code>[2]</code></td><td><code>Left Child</code></td></tr>
+<tr><td>3</td><td><code>[2]</code></td><td>2</td><td>nothing</td><td><code>[]</code></td><td><code>Right Child</code></td></tr>
+<tr><td>4</td><td><code>[]</code></td><td>nothing</td><td>nothing</td><td><code>[]</code></td><td><code>None</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Memory layout and complexity.</strong> Storing <code>usize</code> handles on the traversal stack matches the 8-byte width of a
+shared reference on 64-bit architectures, but the arena places all <code>Node&lt;T&gt;</code> headers contiguously in a single
+allocation, improving spatial locality during sequential index lookups. Each node’s <code>children: Vec&lt;usize&gt;</code>
+remains an independent heap allocation (production graph engines flatten those edge lists into a single
+compressed-sparse-row array when eliminating per-node allocations). Asymptotically, every node is pushed and
+popped once, giving O(<em>n</em>) total traversal time and O(<em>n</em>) worst-case auxiliary stack space on shallow, high-fanout
+trees.</p>
+<p>The <a href="#arena-tree-iterator-complete-program">complete arena tree iterator program</a> below contains the full example
+and <code>main</code>.</p>
 <h2 id="118-finding-the-lowest-common-ancestor"><a class="header" href="#118-finding-the-lowest-common-ancestor">11.8 Finding the lowest common ancestor</a></h2>
 <p>An <strong>ancestor</strong> lies on the path from the root to a node. Here, a node also counts as its own
 ancestor. The <strong>lowest common ancestor</strong> is the deepest node shared by two such paths. You can find
@@ -2251,6 +2330,76 @@ LCA(4, 9) = 2
 LCA(8, 7) = 1
 LCA(2, 8) = 2
 </code></pre>
+<p><a id="arena-tree-iterator-complete-program"></a></p>
+<h3 id="arena-tree-iterator"><a class="header" href="#arena-tree-iterator">Arena tree iterator</a></h3>
+<p class="listing"><b>Listing 11.26</b> The complete program: <code>arena_tree_iterator.rs</code>.</p>
+
+<pre><code class="language-rust">use std::iter;
+
+pub struct Node&lt;T&gt; {
+    pub value: T,
+    pub children: Vec&lt;usize&gt;,
+}
+
+pub struct Tree&lt;T&gt; {
+    pub arena: Vec&lt;Node&lt;T&gt;&gt;,
+    pub root: Option&lt;usize&gt;,
+}
+
+impl&lt;T&gt; Tree&lt;T&gt; {
+    pub fn dfs_iter(&amp;self) -&gt; impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt; {
+        // Automatically copies the Option&lt;usize&gt; out of &amp;self
+        let mut stack: Vec&lt;usize&gt; = self.root.into_iter().collect();
+
+        iter::from_fn(move || {
+            let current_idx = stack.pop()?;
+            let node = &amp;self.arena[current_idx];
+
+            // Reversing the reference iterator and extending the stack directly.
+            // Rust automatically handles the dereferencing here during extension.
+            stack.extend(node.children.iter().rev());
+
+            Some(node)
+        })
+    }
+}
+
+fn main() {
+    // Setting up a flat-vector arena tree:
+    //      0
+    //     / \
+    //    1   2
+    let tree = Tree {
+        arena: vec![
+            Node {
+                value: "Root",
+                children: vec![1, 2],
+            },
+            Node {
+                value: "Left Child",
+                children: vec![],
+            },
+            Node {
+                value: "Right Child",
+                children: vec![],
+            },
+        ],
+        root: Some(0),
+    };
+
+    // Collect values via the zero-boilerplate iterator loop
+    let visited: Vec&lt;&amp;str&gt; = tree
+        .dfs_iter()
+        .map(|node| node.value)
+        .collect();
+
+    assert_eq!(visited, vec!["Root", "Left Child", "Right Child"]);
+    println!("{visited:?}");
+}</code></pre>
+<p>Run from <code>rust-interview-lab</code>:</p>
+<pre><code class="language-text">$ cargo run --bin arena_tree_iterator
+["Root", "Left Child", "Right Child"]
+</code></pre>
 <div class="summary" markdown="1">
 <h2 id="summary"><a class="header" href="#summary">Summary</a></h2>
 <ul>
@@ -2294,6 +2443,10 @@ independent of dictionary cardinality.</p>
 <p>A borrowed stack turns preorder traversal into an iterator without cloning node values.</p>
 </li>
 <li>
+<p>Packing nodes into a flat <code>Vec</code> arena decouples tree topology from pointer lifetimes, and <code>iter::from_fn</code>
+encapsulates a stack of <code>usize</code> indices inside a closure to produce a preorder iterator without a custom type.</p>
+</li>
+<li>
 <p>Lowest-common-ancestor searches need a stated target identity rule and assume both targets are present.</p>
 </li>
 </ul>
@@ -2309,6 +2462,8 @@ compare the heights.</li>
 <li>Add <code>words_with_prefix(&amp;self, prefix: &amp;str) -&gt; Vec&lt;String&gt;</code> to the trie.</li>
 <li>Reverse the iterator child insertion order and predict the resulting traversal.</li>
 <li>Pass one absent target to each ancestor function. Extend the result to record whether both targets were found.</li>
+<li>Implement a breadth-first <code>bfs_iter(&amp;self)</code> method on the arena tree of section 11.7.3 using <code>iter::from_fn</code>
+and a <code>VecDeque&lt;usize&gt;</code>. Verify the level-order traversal on a tree of depth 3.</li>
 </ol>
 
                     </main>

@@ -39,7 +39,7 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "searchindex-fe606de6.js";
+            window.path_to_searchindex_js = "searchindex-bf94e99b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-1a401835.js"></script>
@@ -664,6 +664,20 @@
 <li><a href="#19124-synchronization-taxonomy-mutex-spinlock-and-semaphore">19.12.4 Synchronization Taxonomy: Mutex, Spinlock, and Semaphore</a></li>
 <li><a href="#19125-deadlock-dynamics-coffman-conditions-and-prevention-strategies">19.12.5 Deadlock Dynamics: Coffman Conditions and Prevention Strategies</a></li>
 <li><a href="#19126-virtual-memory-architecture-and-page-fault-resolution">19.12.6 Virtual Memory Architecture and Page Fault Resolution</a></li>
+</ul>
+</li>
+<li><a href="#1913-the-priority-job-scheduler">19.13 The Priority Job Scheduler</a>
+<ul>
+<li><a href="#19131-policy-as-a-priority-key">19.13.1 Policy as a Priority Key</a></li>
+<li><a href="#19132-the-dispatch-loop-and-quantum-expiration">19.13.2 The Dispatch Loop and Quantum Expiration</a></li>
+<li><a href="#19133-reference-implementation-one-logical-cpu">19.13.3 Reference Implementation: One Logical CPU</a></li>
+<li><a href="#19134-complexity-and-starvation">19.13.4 Complexity and Starvation</a></li>
+<li><a href="#19135-extending-to-a-worker-pool-problem-contract">19.13.5 Extending to a Worker Pool: Problem Contract</a></li>
+<li><a href="#19136-synchronization-model-and-lock-scope">19.13.6 Synchronization Model and Lock Scope</a></li>
+<li><a href="#19137-dispatch-order-versus-completion-order">19.13.7 Dispatch Order versus Completion Order</a></li>
+<li><a href="#19138-reference-implementation-worker-pool">19.13.8 Reference Implementation: Worker Pool</a></li>
+<li><a href="#19139-error-propagation-and-failure-semantics">19.13.9 Error Propagation and Failure Semantics</a></li>
+<li><a href="#191310-systems-analysis-and-interview-follow-ups">19.13.10 Systems Analysis and Interview Follow-Ups</a></li>
 </ul>
 </li>
 </ul>
@@ -10073,15 +10087,18 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::hash::Hash;
 
+/// Arena index acting as a safe, stable handle to a node in `LruCache::nodes`.
+type NodeIndex = usize;
+
 /// A single cache entry, linked into the recency list by index.
 struct Node&lt;K, V&gt; {
     /// Retained so we can delete the corresponding map entry when evicting.
     key: K,
     value: V,
     /// Neighbour closer to the MRU end (or `None` if this is `head`).
-    prev: Option&lt;usize&gt;,
+    prev: Option&lt;NodeIndex&gt;,
     /// Neighbour closer to the LRU end (or `None` if this is `tail`).
-    next: Option&lt;usize&gt;,
+    next: Option&lt;NodeIndex&gt;,
 }
 
 /// Fixed-capacity LRU cache.
@@ -10089,13 +10106,13 @@ pub struct LruCache&lt;K, V&gt; {
     /// Maximum number of entries; `&gt;= 1` (enforced by `new`).
     cap: usize,
     /// Key → arena index. The single source of truth for "is this key cached?".
-    lookup_table: HashMap&lt;K, usize&gt;,
+    lookup_table: HashMap&lt;K, NodeIndex&gt;,
     /// Arena of nodes; indices are the "pointers" of the linked list.
     nodes: Vec&lt;Node&lt;K, V&gt;&gt;,
     /// Arena index of the most recently used entry.
-    head: Option&lt;usize&gt;,
+    head: Option&lt;NodeIndex&gt;,
     /// Arena index of the least recently used entry (next to be evicted).
-    tail: Option&lt;usize&gt;,
+    tail: Option&lt;NodeIndex&gt;,
 }
 
 impl&lt;K: Hash + Eq + Clone, V&gt; LruCache&lt;K, V&gt; {
@@ -10115,8 +10132,8 @@ impl&lt;K: Hash + Eq + Clone, V&gt; LruCache&lt;K, V&gt; {
     }
 
     /// Unlink node `i` from the list. `i` must currently be linked.
-    fn detach(&amp;mut self, i: usize) {
-        let (prev, next) = (self.nodes[i].prev, self.nodes[i].next);
+    fn detach(&amp;mut self, i: NodeIndex) {
+        let Node { prev, next, .. } = self.nodes[i];
         match prev {
             Some(p) =&gt; self.nodes[p].next = next,
             None =&gt; self.head = next,
@@ -10128,23 +10145,32 @@ impl&lt;K: Hash + Eq + Clone, V&gt; LruCache&lt;K, V&gt; {
     }
 
     /// Link node `i` in at the MRU end. `i` must currently be unlinked.
-    fn push_front(&amp;mut self, i: usize) {
+    fn push_front(&amp;mut self, i: NodeIndex) {
         self.nodes[i].prev = None;
         self.nodes[i].next = self.head;
-        match self.head {
-            Some(h) =&gt; self.nodes[h].prev = Some(i),
-            None =&gt; self.tail = Some(i), // list was empty
+        if let Some(old_head) = self.head {
+            self.nodes[old_head].prev = Some(i);
         }
         self.head = Some(i);
+        self.tail.get_or_insert(i);
     }
 
     /// Promote an already-linked node to MRU.
-    fn promote_to_front(&amp;mut self, i: usize) {
+    fn promote_to_front(&amp;mut self, i: NodeIndex) {
         if self.head == Some(i) {
             return; // already MRU
         }
         self.detach(i);
         self.push_front(i);
+    }
+
+    /// Unlink the LRU (tail) node, remove its key from the lookup table, and
+    /// return its arena slot index for reuse.
+    fn evict(&amp;mut self) -&gt; Option&lt;NodeIndex&gt; {
+        let tail = self.tail?;
+        self.detach(tail);
+        self.lookup_table.remove(&amp;self.nodes[tail].key);
+        Some(tail)
     }
 
     /// Look up `key`, promoting it to MRU on a hit.
@@ -10166,37 +10192,27 @@ impl&lt;K: Hash + Eq + Clone, V&gt; LruCache&lt;K, V&gt; {
             return;
         }
 
+        let node = Node {
+            key: key.clone(),
+            value,
+            prev: None,
+            next: None,
+        };
+
         // Case 2: room to grow → append a fresh (unlinked) node.
         if self.nodes.len() &lt; self.cap {
             let i = self.nodes.len();
-            self.lookup_table.insert(key.clone(), i);
-            self.nodes.push(Node {
-                key,
-                value,
-                prev: None,
-                next: None,
-            });
+            self.nodes.push(node);
+            self.lookup_table.insert(key, i);
             self.push_front(i);
             return;
         }
 
-        // Case 3: at capacity → reuse the LRU slot.
-        // `tail` is guaranteed to be `Some` here because `cap &gt;= 1` and the
-        // arena is full, but we still handle `None` gracefully.
-        if let Some(i) = self.tail {
-            // Drop the evicted key from the map while the node still holds it.
-            self.lookup_table.remove(&amp;self.nodes[i].key);
-            // Unlink the slot, overwrite it with a fresh node, relink at MRU.
-            self.detach(i);
-            self.nodes[i] = Node {
-                key: key.clone(),
-                value,
-                prev: None,
-                next: None,
-            };
-            self.lookup_table.insert(key, i);
-            self.push_front(i);
-        }
+        // Case 3: at capacity → reuse the evicted LRU slot.
+        let Some(i) = self.evict() else { return };
+        self.nodes[i] = node;
+        self.lookup_table.insert(key, i);
+        self.push_front(i);
     }
 }
 
@@ -11558,6 +11574,739 @@ cycle after : yes
 <li><strong>Copy-on-Write (COW):</strong> Following a <code>fork()</code> system call, the child and parent processes share physical frames marked read-only. When either process attempts to write to a shared page, the MMU triggers a protection fault. The kernel intercepts the write, duplicates the physical frame into a new private frame, assigns write permissions, and resumes execution.</li>
 <li><strong>Protection Violations:</strong> If an instruction violates permissions (e.g., attempting to execute code on a non-executable stack page, or writing to a read-only code segment) or accesses an unmapped virtual address, the kernel dispatches a fatal signal (<code>SIGSEGV</code> or <code>SIGBUS</code>), terminating the errant process (see Chapter 7).</li>
 </ul>
+<h2 id="1913-the-priority-job-scheduler"><a class="header" href="#1913-the-priority-job-scheduler">19.13 The Priority Job Scheduler</a></h2>
+<p>Designing a policy-configurable job scheduler is a canonical systems engineering interview problem because it
+synthesizes two pillars developed earlier in this book: the scheduling theory and preemption mechanics of Chapter 5
+and the concurrent runqueue synchronization discipline of Chapter 6 and Section 19.8. Rather than treating each
+policy as an isolated algorithm, this section derives a unified scheduler architecture in two stages: first a
+single-core logical dispatcher enforcing quantum-bounded preemption, and then a multi-threaded worker pool
+executing real workloads over a shared, mutex-protected priority heap.</p>
+<h3 id="19131-policy-as-a-priority-key"><a class="header" href="#19131-policy-as-a-priority-key">19.13.1 Policy as a Priority Key</a></h3>
+<p>Listing 5-1 models classical scheduling disciplines with separate routines and separate backing structures: FCFS and
+round-robin maintain FIFO queues, whereas SJF sorts tasks explicitly by burst duration. Production kernel
+schedulers reject that coupling in favor of strict <strong>mechanism-policy separation</strong>. A single ordered runqueue
+retains every runnable scheduling entity, and the arbitration policy reduces entirely to a <strong>priority sort key</strong>.
+The dispatcher becomes policy-agnostic: it always extracts the entity possessing the minimal key. Linux’s
+Completely Fair Scheduler (CFS) exemplifies this architecture by organizing runnable tasks in a red-black tree
+keyed strictly by <code>vruntime</code> (Section 5.3.2).</p>
+<p>Applying the same abstraction to the three classical disciplines of Section 5.2 over a binary min-heap represents
+each runnable entry as a 4-tuple:</p>
+<pre><code class="language-text">(rank, queued_at, index, time_left)
+</code></pre>
+<p>Lexicographical tuple comparison imposes a strict total order across the runqueue. The primary key <code>rank</code> enforces
+the chosen scheduling discipline; <code>queued_at</code> (the logical clock instant at which the entry entered the heap)
+resolves equal-rank ties in strict arrival order so the longest-waiting job dispatches first; and the immutable job
+<code>index</code> breaks any residual tie deterministically. A pure ranking function projects each job’s remaining burst and
+static priority onto <code>rank</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Policy</th><th style="text-align: left">Rank</th><th style="text-align: left">Resulting discipline under a quantum <code>q</code></th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left">FCFS</td><td style="text-align: left"><code>0</code> for every job</td><td style="text-align: left">FIFO order by queued-at time; with preemption at <code>q</code>, round-robin</td></tr>
+<tr><td style="text-align: left">SJF</td><td style="text-align: left">remaining burst</td><td style="text-align: left">Shortest Remaining Time First (SRTF)</td></tr>
+<tr><td style="text-align: left">Priority</td><td style="text-align: left">static priority (smaller is more urgent)</td><td style="text-align: left">Strict priority, with round-robin among jobs of equal priority</td></tr>
+</tbody>
+</table>
+</div>
+<p>The equivalence between constant-rank FCFS and round-robin follows directly from the tie-breaking invariant. When
+<code>rank = 0</code> for all tasks, min-heap extraction orders solely by <code>queued_at</code>. Upon quantum expiration, the dispatcher
+reinserts the preempted job with <code>queued_at = current_clock</code>. Because <code>current_clock</code> strictly exceeds the
+<code>queued_at</code> timestamp of every waiting entry, the preempted job lands behind all currently queued tasks, matching
+the circular tail-append semantics of Round-Robin (Section 5.2) identically.</p>
+<h3 id="19132-the-dispatch-loop-and-quantum-expiration"><a class="header" href="#19132-the-dispatch-loop-and-quantum-expiration">19.13.2 The Dispatch Loop and Quantum Expiration</a></h3>
+<p>The single-core logical dispatcher iterates through three deterministic phases until the runqueue empties:</p>
+<ol>
+<li><strong>Selection:</strong> Extract the minimum tuple from the binary min-heap in O(log n) time.</li>
+<li><strong>Execution:</strong> Compare <code>time_left</code> against the execution quantum <code>q</code>. If <code>time_left &gt; q</code>, advance the logical
+clock by <code>q</code> and deduct <code>q</code> from the remaining burst; otherwise, advance the clock by <code>time_left</code> and retire the
+job by invoking its callable.</li>
+<li><strong>Preemption:</strong> For any job with residual burst (<code>time_left &gt; 0</code>), recompute its rank from the updated remaining
+burst and reinsert it stamped with the current logical clock. This reinsertion models the periodic hardware
+timer interrupt (Local APIC / ARM Generic Timer) that preempts a running thread upon quantum expiration
+(Section 5.1).</li>
+</ol>
+<p>Consider a static batch of four jobs arriving simultaneously at <code>t = 0</code>: <code>a</code> (burst 5, priority 2), <code>b</code> (burst 2,
+priority 3), <code>c</code> (burst 3, priority 1), and <code>d</code> (burst 4, priority 1), scheduled with <code>q = 2</code>. Figure 19-7 plots
+the resulting Gantt timelines. Under SRTF, job <code>c</code> is preempted at <code>t = 4</code> with 1 unit remaining; recomputing its
+rank drops its key to <code>1</code>, which remains strictly smaller than <code>d</code>’s rank of <code>4</code>, so the dispatcher immediately
+re-selects <code>c</code> to finish at <code>t = 5</code>.</p>
+<figure>
+<img src="figures/ch19_quantum_gantt.svg" alt="Three Gantt charts from time 0 to 14 with quantum 2. FCFS round-robin runs a, b, c, d, a, c, d, a with mean turnaround 10.5. SJF as SRTF runs b, c, c, d, d, a, a, a with mean turnaround 7.5. Priority runs c, d, c, d, a, a, a, b with mean turnaround 9.5." />
+</figure>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th style="text-align: left">Policy</th><th style="text-align: left">Completion times</th><th style="text-align: center">Mean turnaround time</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left">FCFS (round-robin)</td><td style="text-align: left">b = 4, c = 11, d = 13, a = 14</td><td style="text-align: center">(4 + 11 + 13 + 14) / 4 = 10.5</td></tr>
+<tr><td style="text-align: left">SJF (SRTF)</td><td style="text-align: left">b = 2, c = 5, d = 9, a = 14</td><td style="text-align: center">(2 + 5 + 9 + 14) / 4 = 7.5</td></tr>
+<tr><td style="text-align: left">Priority</td><td style="text-align: left">c = 5, d = 7, a = 12, b = 14</td><td style="text-align: center">(5 + 7 + 12 + 14) / 4 = 9.5</td></tr>
+</tbody>
+</table>
+</div>
+<p>Because all four jobs enter the runqueue at <code>t = 0</code>, every job’s completion timestamp equals its turnaround time
+(<code>T_completion - T_arrival</code>). SRTF achieves the provably optimal mean turnaround time of 7.5 for a static arrival
+set (Section 5.2), whereas Round-Robin incurs the largest mean (10.5) because time-slicing distributes CPU cycles
+evenly across all four tasks, postponing three of the four completions until <code>t &gt;= 11</code>.</p>
+<h3 id="19133-reference-implementation-one-logical-cpu"><a class="header" href="#19133-reference-implementation-one-logical-cpu">19.13.3 Reference Implementation: One Logical CPU</a></h3>
+<p><strong>Listing 19-21. A heap-based dispatcher with FCFS, SJF, and priority ranks (C++20).</strong> (<a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/operating-systems/code/ch19/quantum_sched.cpp"><code>code/ch19/quantum_sched.cpp</code></a>)</p>
+<pre><code class="language-cpp">// ch19/quantum_sched.cpp: FCFS, SJF, and priority scheduling with a time quantum on one heap.
+#include &lt;concepts&gt;
+#include &lt;functional&gt;
+#include &lt;iostream&gt;
+#include &lt;queue&gt;
+#include &lt;string&gt;
+#include &lt;tuple&gt;
+#include &lt;vector&gt;
+
+template &lt;std::invocable F&gt;
+struct Job {
+    F run;
+    unsigned time;
+    unsigned priority;  // Smaller priority means higher
+};
+template &lt;typename F&gt;
+Job(F, unsigned, unsigned) -&gt; Job&lt;F&gt;;
+
+using JobState = std::tuple&lt;unsigned, unsigned, size_t, unsigned&gt;;  // (rank, queued at, index, time left)
+using MinHeap = std::priority_queue&lt;JobState, std::vector&lt;JobState&gt;, std::greater&lt;&gt;&gt;;
+
+enum class Policy { Fcfs, Sjf, Priority };
+
+unsigned rank(Policy policy, unsigned remaining, unsigned priority) {
+    switch (policy) {
+        case Policy::Fcfs: return 0;
+        case Policy::Sjf: return remaining;
+        case Policy::Priority: return priority;
+    }
+    return 0;
+}
+
+template &lt;std::invocable F, typename T = std::invoke_result_t&lt;F&gt;&gt;
+std::vector&lt;T&gt; schedule(const std::vector&lt;Job&lt;F&gt;&gt;&amp; jobs, unsigned quantum, Policy policy) {
+    unsigned clock = 0;
+    MinHeap heap;
+    for (size_t index = 0; index &lt; jobs.size(); ++index) {
+        heap.emplace(rank(policy, jobs[index].time, jobs[index].priority), clock, index, jobs[index].time);
+    }
+
+    std::vector&lt;T&gt; results;
+    while (!heap.empty()) {
+        auto [rank_, queued_at, index, left] = heap.top();
+        heap.pop();
+
+        if (left &gt; quantum) {
+            clock += quantum;
+            left -= quantum;
+            heap.emplace(rank(policy, left, jobs[index].priority), clock, index, left);
+            continue;
+        }
+
+        clock += left;
+        results.push_back(jobs[index].run());
+    }
+    return results;
+}
+
+template &lt;typename T&gt;
+void print(const char* label, const std::vector&lt;T&gt;&amp; results) {
+    std::cout &lt;&lt; label &lt;&lt; " [";
+    for (size_t i = 0; i &lt; results.size(); ++i) {
+        std::cout &lt;&lt; (i ? ", \"" : "\"") &lt;&lt; results[i] &lt;&lt; '"';
+    }
+    std::cout &lt;&lt; "]\n";
+}
+
+int main() {
+    auto job = [](std::string name, unsigned time, unsigned priority) {
+        return Job{[name] { return name + " done"; }, time, priority};
+    };
+    std::vector jobs = {job("a", 5, 2), job("b", 2, 3), job("c", 3, 1), job("d", 4, 1)};
+
+    print("fcfs    ", schedule(jobs, 2, Policy::Fcfs));
+    print("sjf     ", schedule(jobs, 2, Policy::Sjf));
+    print("priority", schedule(jobs, 2, Policy::Priority));
+}
+</code></pre>
+<p><strong>Output 19-21. Completion order under each rank.</strong></p>
+<pre><code class="language-text">fcfs     ["b done", "c done", "d done", "a done"]
+sjf      ["b done", "c done", "d done", "a done"]
+priority ["c done", "d done", "a done", "b done"]
+</code></pre>
+<p><strong>Listing 19-22. The same dispatcher in Rust.</strong> (<a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/operating-systems/code/ch19/quantum_sched.rs"><code>code/ch19/quantum_sched.rs</code></a>)</p>
+<pre class="playground"><code class="language-rust">// ch19/quantum_sched.rs: FCFS, SJF, and priority scheduling with a time quantum on one heap.
+use std::{
+    cmp::{Ordering::*, Reverse},
+    collections::BinaryHeap,
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+} // Smaller priotiy means higher
+type JobState = Reverse&lt;(u32, u32, usize, u32)&gt;; // (rank, queued at, index, time left), smallest pops first
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], quantum: u32, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T,
+{
+    let mut clock = 0;
+    let mut heap = jobs
+        .iter()
+        .enumerate()
+        .map(|(index, job)| Reverse((policy.rank(job.time, job.priority), clock, index, job.time)))
+        .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;();
+
+    let mut results = Vec::with_capacity(jobs.len());
+    while let Some(Reverse((.., index, left))) = heap.pop() {
+        match left.cmp(&amp;quantum) {
+            Greater =&gt; {
+                clock += quantum;
+                let left = left - quantum;
+                heap.push(Reverse((
+                    policy.rank(left, jobs[index].priority),
+                    clock,
+                    index,
+                    left,
+                )));
+            }
+            Less | Equal =&gt; {
+                clock += left;
+                results.push((jobs[index].run)());
+            }
+        }
+    }
+    results
+}
+
+fn main() {
+    let job = |name, time, priority| Job {
+        run: move || format!("{name} done"),
+        time,
+        priority,
+    };
+    let jobs = [
+        job("a", 5, 2),
+        job("b", 2, 3),
+        job("c", 3, 1),
+        job("d", 4, 1),
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<p><strong>Output 19-22.</strong></p>
+<pre><code class="language-text">fcfs     ["b done", "c done", "d done", "a done"]
+sjf      ["b done", "c done", "d done", "a done"]
+priority ["c done", "d done", "a done", "b done"]
+</code></pre>
+<ul>
+<li><strong>Min-Heap Ordering:</strong> Both standard libraries default to max-heaps (<code>std::priority_queue</code> in C++, <code>BinaryHeap</code>
+in Rust). C++ inverts the comparator at the container type level via <code>std::greater&lt;&gt;</code>, whereas Rust inverts the
+element ordering via the zero-cost <code>std::cmp::Reverse</code> wrapper. Both languages compare tuples lexicographically
+out of the box, eliminating hand-written comparator boilerplate.</li>
+<li><strong>Zero-Overhead Generic Jobs:</strong> Both designs store job callables by value rather than behind type-erased virtual
+indirection. Rust parameterizes <code>Job&lt;F&gt;</code> and bounds <code>schedule&lt;F, T&gt;</code> by <code>F: Fn() -&gt; T</code>; C++20 constrains
+<code>template &lt;std::invocable F&gt; struct Job</code> and derives the output element type via <code>std::invoke_result_t&lt;F&gt;</code>,
+returning <code>std::vector&lt;T&gt;</code> symmetrically with Rust’s <code>Vec&lt;T&gt;</code>. In the worker pool below, C++ instantiates
+<code>Job&lt;const char* (*)()&gt;</code> from captureless lambdas, mirroring Rust’s <code>fn() -&gt; &amp;'static str</code> function pointers.</li>
+<li><strong>Preemption Dispatch:</strong> Rust compares <code>left.cmp(&amp;quantum)</code> and matches exhaustively on <code>Ordering</code>, routing
+preemption to <code>Greater</code> and retirement to <code>Less | Equal</code>. C++ encodes the identical control flow as an early
+preemption guard followed by <code>continue</code>.</li>
+<li><strong>Logical-Clock Decoupling:</strong> Both implementations defer invoking the job callable until the terminal slice,
+isolating scheduling arithmetic on the logical clock from payload execution.</li>
+</ul>
+<h3 id="19134-complexity-and-starvation"><a class="header" href="#19134-complexity-and-starvation">19.13.4 Complexity and Starvation</a></h3>
+<p>A job with burst <code>t</code> undergoes <code>⌈t / q⌉</code> dispatch cycles. Over a schedule totaling <code>s</code> slices across <code>n</code> jobs, the
+dispatcher executes <code>s</code> heap extractions and at most <code>s</code> reinsertions, yielding O(s log n) time complexity and
+O(n) runqueue memory. Linux’s CFS runqueue exhibits comparable asymptotic behavior: red-black tree insertion costs
+O(log n), while caching the leftmost node pointer (<code>rb_leftmost</code>) reduces dispatch selection to O(1) (Section 5.3.2).</p>
+<p>Static workloads guarantee finite termination for every job. Under continuous dynamic arrivals, however, SRTF and
+strict priority scheduling violate liveness: a steady stream of short or urgent tasks induces indefinite
+<strong>starvation</strong> for long or low-priority workloads. Classical priority queues mitigate starvation through <strong>aging</strong>,
+monotonically decrementing a waiting job’s effective rank as its queue residency grows. CFS eliminates starvation
+by construction: while a task waits on the runqueue, its <code>vruntime</code> stays frozen as active tasks advance, ensuring
+it eventually migrates to <code>rb_leftmost</code>.</p>
+<div class="callout keyidea">
+<span class="label">Key idea</span>
+<p>Separating runqueue mechanism from scheduling policy reduces FCFS, SRTF, and strict priority to a single binary
+min-heap keyed by <code>(rank, queued_at, index)</code>. Stamping preempted entries with the current logical clock induces
+round-robin rotation among equal-rank jobs automatically.</p>
+</div>
+
+<h3 id="19135-extending-to-a-worker-pool-problem-contract"><a class="header" href="#19135-extending-to-a-worker-pool-problem-contract">19.13.5 Extending to a Worker Pool: Problem Contract</a></h3>
+<p>Real systems map runnable queues onto multiple physical cores rather than a single logical clock. Extending the
+priority heap to a concurrent worker pool combines the policy abstraction above with the synchronization invariants
+of Section 19.8 under an explicit operational contract:</p>
+<ul>
+<li><strong>Input:</strong> A static batch of jobs, a worker count <code>w</code>, and a <code>Policy</code>. Each job pairs a callable with its
+estimated burst duration and static priority. The complete batch is materialized prior to spawning workers, with
+no dynamic arrivals after startup.</li>
+<li><strong>Dispatch Rule:</strong> Every idle worker pops the minimal-ranked entry from the shared min-heap using the ranking
+function of Section 19.13.1 (<code>0</code> for FCFS, estimated burst for SJF, static priority for priority scheduling).
+Ties break by insertion timestamp sampled from a monotonic clock, followed by input index.</li>
+<li><strong>Output:</strong> A vector capturing all job results in empirical completion order.</li>
+<li><strong>Termination:</strong> Because the batch is closed, observing an empty heap is a terminal condition: the worker exits
+immediately, and <code>schedule</code> returns only after every worker thread has been joined.</li>
+<li><strong>Failure Semantics:</strong> In Rust, encountering a poisoned mutex returns <code>Err(String)</code> to the caller rather than
+panicking inside library code. C++ <code>std::mutex</code> has no lock-poisoning state machine, so the C++ implementation
+exposes no lock-error return channel.</li>
+</ul>
+<h3 id="19136-synchronization-model-and-lock-scope"><a class="header" href="#19136-synchronization-model-and-lock-scope">19.13.6 Synchronization Model and Lock Scope</a></h3>
+<p>Two independent mutexes guard the shared structures: the heap mutex serializes runqueue extraction, and the results
+mutex serializes appends to the output vector. Every critical section spans a single container operation. In
+particular, each worker releases the heap mutex before invoking the job callable so peer workers can claim and
+execute jobs concurrently across physical cores. Holding the runqueue lock across payload execution reproduces the
+total-serialization pathology analyzed in Section 19.8.4, collapsing a <code>w</code>-thread pool onto a single core.</p>
+<p>Thread lifetimes are strictly scoped to the <code>schedule</code> stack frame, eliminating heap-allocated reference counting
+(<code>Arc</code> / <code>std::shared_ptr</code>):</p>
+<ul>
+<li><strong>Rust (<code>std::thread::scope</code>):</strong> Enforces a lexical join barrier before returning, allowing the borrow checker to
+prove statically that worker references to <code>jobs</code>, <code>heap</code>, and <code>results</code> remain valid for the entire thread
+lifetime.</li>
+<li><strong>C++ (<code>std::jthread</code>):</strong> Encapsulates RAII thread joining inside a scoped <code>std::vector&lt;std::jthread&gt;</code>. Exiting
+the enclosing block runs every destructor in sequence, joining all workers before <code>schedule</code> moves out <code>results</code>.</li>
+</ul>
+<p>Because the workload is fixed up front, an empty runqueue signifies work exhaustion rather than temporary starvation
+of input. In contrast, the dynamic thread pool of Section 19.8 accepts asynchronous submissions indefinitely,
+requiring workers to sleep atomically on a condition variable when the queue empties until either a new task
+arrives or a shutdown predicate is asserted.</p>
+<h3 id="19137-dispatch-order-versus-completion-order"><a class="header" href="#19137-dispatch-order-versus-completion-order">19.13.7 Dispatch Order versus Completion Order</a></h3>
+<p>Running the four-job workload of Section 19.13.2 on two worker threads with real wall-clock sleep durations of 50,
+20, 30, and 40 ms (for <code>a</code>, <code>b</code>, <code>c</code>, and <code>d</code>) exposes a fundamental property of parallel scheduling: policy
+determines <strong>admission order</strong>, whereas heterogeneous execution durations and concurrency govern <strong>completion
+order</strong> (Figure 19-8).</p>
+<figure>
+<img src="figures/ch19_priority_workers.svg" alt="Three timelines from 0 to 90 ms with two worker lanes each. FCFS: worker 1 runs a from 0 to 50 and d from 50 to 90, worker 2 runs b from 0 to 20 and c from 20 to 50. SJF: worker 1 runs b then d, worker 2 runs c then a, results b, c, d, a. Priority: worker 1 runs c then a, worker 2 runs d then b, results c, d, b, a." />
+</figure>
+<p>Under priority scheduling, the two workers immediately claim the two priority-1 jobs <code>c</code> (30 ms) and <code>d</code> (40 ms).
+At <code>t = 30 ms</code>, worker 1 retires <code>c</code> and dispatches <code>a</code> (priority 2, 50 ms), occupying worker 1 until <code>t = 80 ms</code>.
+At <code>t = 40 ms</code>, worker 2 retires <code>d</code> and dispatches <code>b</code> (priority 3, 20 ms), retiring <code>b</code> at <code>t = 60 ms</code>, 20 ms
+ahead of the higher-priority job <code>a</code>.</p>
+<p>Concurrent completion also introduces scheduling nondeterminism whenever two workers finish near the same instant.
+Under FCFS, worker 1 retires <code>a</code> at ~50 ms while worker 2 retires <code>b</code> (20 ms) followed by <code>c</code> (30 ms) at the same
+~50 ms mark; whichever thread acquires the results mutex first records its entry first. Across 30 consecutive
+executions of the Rust binary, FCFS returned <code>["b", "a", "c", "d"]</code> 27 times and <code>["b", "c", "a", "d"]</code> 3 times.
+SJF and priority scheduling produced identical vectors in all 30 runs because their completion boundaries remain
+separated by at least 10 ms.</p>
+<h3 id="19138-reference-implementation-worker-pool"><a class="header" href="#19138-reference-implementation-worker-pool">19.13.8 Reference Implementation: Worker Pool</a></h3>
+<p><strong>Listing 19-23. A priority job scheduler on a worker pool (C++20).</strong> (<a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/operating-systems/code/ch19/priority_workers.cpp"><code>code/ch19/priority_workers.cpp</code></a>)</p>
+<pre><code class="language-cpp">// ch19/priority_workers.cpp: worker threads that pop a fixed set of jobs from a priority heap.
+#include &lt;chrono&gt;
+#include &lt;concepts&gt;
+#include &lt;functional&gt;
+#include &lt;iostream&gt;
+#include &lt;mutex&gt;
+#include &lt;queue&gt;
+#include &lt;thread&gt;
+#include &lt;tuple&gt;
+#include &lt;vector&gt;
+
+using namespace std::chrono_literals;
+
+template &lt;std::invocable F&gt;
+struct Job {
+    F run;
+    unsigned time;
+    unsigned priority;
+};
+
+using JobState = std::tuple&lt;unsigned, std::chrono::nanoseconds, size_t&gt;;  // (rank, time queued, index)
+using MinHeap = std::priority_queue&lt;JobState, std::vector&lt;JobState&gt;, std::greater&lt;&gt;&gt;;
+
+enum class Policy { Fcfs, Sjf, Priority };
+
+unsigned rank(Policy policy, unsigned remaining, unsigned priority) {
+    switch (policy) {
+        case Policy::Fcfs: return 0;
+        case Policy::Sjf: return remaining;
+        case Policy::Priority: return priority;
+    }
+    return 0;
+}
+
+template &lt;std::invocable F, typename T = std::invoke_result_t&lt;F&gt;&gt;
+std::vector&lt;T&gt; schedule(const std::vector&lt;Job&lt;F&gt;&gt;&amp; jobs, size_t workers, Policy policy) {
+    auto start = std::chrono::steady_clock::now();  // Monotonic Clock which never goes backward.
+    MinHeap heap;
+    for (size_t index = 0; index &lt; jobs.size(); ++index) {
+        heap.emplace(rank(policy, jobs[index].time, jobs[index].priority),
+                     std::chrono::steady_clock::now() - start, index);
+    }
+    std::mutex heap_mutex, results_mutex;
+    std::vector&lt;T&gt; results;
+
+    {
+        std::vector&lt;std::jthread&gt; threads;
+        for (size_t worker = 0; worker &lt; workers; ++worker) {
+            threads.emplace_back([&amp;] {
+                while (true) {
+                    std::unique_lock lock(heap_mutex);
+                    if (heap.empty()) return;
+                    auto [rank_, queued, index] = heap.top();
+                    heap.pop();
+                    lock.unlock();
+
+                    T out = jobs[index].run();
+                    std::scoped_lock guard(results_mutex);
+                    results.push_back(out);
+                }
+            });
+        }
+    }  // Each jthread joins here, like the end of thread::scope.
+
+    return results;
+}
+
+template &lt;typename T&gt;
+void print(const char* label, const std::vector&lt;T&gt;&amp; results) {
+    std::cout &lt;&lt; label &lt;&lt; " [";
+    for (size_t i = 0; i &lt; results.size(); ++i) {
+        std::cout &lt;&lt; (i ? ", \"" : "\"") &lt;&lt; results[i] &lt;&lt; '"';
+    }
+    std::cout &lt;&lt; "]\n";
+}
+
+int main() {
+    std::vector&lt;Job&lt;const char* (*)()&gt;&gt; jobs = {
+        {[] { std::this_thread::sleep_for(50ms); return "a"; }, 5, 2},
+        {[] { std::this_thread::sleep_for(20ms); return "b"; }, 2, 3},
+        {[] { std::this_thread::sleep_for(30ms); return "c"; }, 3, 1},
+        {[] { std::this_thread::sleep_for(40ms); return "d"; }, 4, 1},
+    };
+
+    print("fcfs    ", schedule(jobs, 2, Policy::Fcfs));
+    print("sjf     ", schedule(jobs, 2, Policy::Sjf));
+    print("priority", schedule(jobs, 2, Policy::Priority));
+}
+</code></pre>
+<p><strong>Output 19-23.</strong></p>
+<pre><code class="language-text">fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>The Rust counterpart evolves across two implementations sharing identical types, ranking logic, and outputs.
+Version 1 (Listing 19-24) unwraps lock results directly, panicking any worker that observes a poisoned mutex.
+Version 2 (Listing 19-25) replaces every <code>.unwrap()</code> with <code>?</code> to propagate lock failures as typed values.</p>
+<p><strong>Listing 19-24. The same scheduler in Rust, version 1, with <code>unwrap</code>.</strong> (<a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/operating-systems/code/ch19/priority_workers_unwrap.rs"><code>code/ch19/priority_workers_unwrap.rs</code></a>)</p>
+<pre class="playground"><code class="language-rust">// ch19/priority_workers_unwrap.rs: version 1, with unwrap on every lock.
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+// Reverse&lt;(rank, time queued, job_index)&gt;
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now();
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let next = heap.lock().unwrap().pop();
+                    let Some(Reverse((.., index))) = next else {
+                        break;
+                    };
+                    let out = (jobs[index].run)();
+                    results.lock().unwrap().push(out);
+                }
+            });
+        }
+    });
+
+    results.into_inner().unwrap()
+}
+
+fn main() {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<p><strong>Output 19-24.</strong></p>
+<pre><code class="language-text">fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>In version 1, the single statement <code>let next = heap.lock().unwrap().pop();</code> confines the <code>MutexGuard</code> temporary to
+the expression’s semicolon, releasing the runqueue lock before payload invocation. A <code>let ... else</code> pattern exits
+the loop via <code>break</code> once <code>pop()</code> yields <code>None</code>. After <code>thread::scope</code> joins all threads,
+<code>results.into_inner().unwrap()</code> consumes the mutex directly without acquiring a lock.</p>
+<p><strong>Listing 19-25. The same scheduler in Rust, version 2, with errors returned as values.</strong> (<a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/operating-systems/code/ch19/priority_workers.rs"><code>code/ch19/priority_workers.rs</code></a>)</p>
+<pre class="playground"><code class="language-rust">// ch19/priority_workers.rs: worker threads that pop a fixed set of jobs from a priority heap.
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+type ScheduledJob&lt;T, E&gt; = Result&lt;Vec&lt;T&gt;, E&gt;;
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; ScheduledJob&lt;T, String&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now(); // Monotonic Clock which never goes backward.
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| -&gt; Result&lt;(), String&gt; {
+                loop {
+                    let Reverse((.., index)) = heap
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .pop()
+                        .ok_or("worker polled an empty queue")?;
+
+                    let out = (jobs[index].run)();
+                    results
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .push(out);
+                }
+            });
+        }
+    });
+
+    heap.into_inner()
+        .map_err(|e| e.to_string())?;
+    results
+        .into_inner()
+        .map_err(|e| e.to_string())
+}
+
+fn main() -&gt; Result&lt;(), String&gt; {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs)?);
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf)?);
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority)?);
+    Ok(())
+}</code></pre>
+<p><strong>Output 19-25.</strong></p>
+<pre><code class="language-text">fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>In the C++20 implementation, each worker binds a <code>std::unique_lock</code> over the runqueue mutex, extracts the top
+entry, and explicitly invokes <code>lock.unlock()</code> prior to calling the job function; observing an empty heap exits via
+<code>return</code>. Both Rust versions achieve the same shortened critical section implicitly through temporary RAII guard
+destruction at statement end.</p>
+<h3 id="19139-error-propagation-and-failure-semantics"><a class="header" href="#19139-error-propagation-and-failure-semantics">19.13.9 Error Propagation and Failure Semantics</a></h3>
+<p>Annotating each Rust worker closure in version 2 as <code>|| -&gt; Result&lt;(), String&gt;</code> enables uniform <code>?</code> error
+propagation, creating two exit paths from the dispatch loop:</p>
+<ul>
+<li><strong>Poisoned Mutex:</strong> When another thread panics while holding a guard, <code>lock()</code> returns <code>Err(PoisonError)</code>.
+<code>.map_err(|e| e.to_string())?</code> formats the diagnostic message and terminates the closure immediately.</li>
+<li><strong>Exhausted Runqueue:</strong> When the heap empties, <code>pop()</code> returns <code>None</code>, <code>.ok_or("worker polled an empty queue")</code>
+converts it into <code>Err(&amp;str)</code>, and <code>?</code> widens <code>&amp;str</code> to <code>String</code> via <code>From</code>, exiting the infinite loop without an
+explicit <code>break</code>.</li>
+</ul>
+<p>Because Listing 19-25 drops every <code>ScopedJoinHandle</code> returned by <code>s.spawn</code>, <code>thread::scope</code> joins every thread
+automatically but discards each worker’s <code>Result&lt;(), String&gt;</code>. Consequently, a worker aborting on a poisoned lock
+is indistinguishable inside the scope from one terminating normally on an empty queue. Failure reporting to the
+caller relies on the post-scope <code>heap.into_inner()</code> and <code>results.into_inner()</code> checks, which inspect both mutexes
+for poison and return <code>Err(String)</code> if either lock was corrupted. If a job callable panics outright, <code>thread::scope</code>
+waits for sibling workers to join and then re-raises the panic on the calling thread.</p>
+<p>C++20 exhibits markedly different failure semantics. Because <code>std::mutex</code> records no poison bit, a thread
+acquiring a mutex after a peer threw an exception proceeds silently over potentially corrupted invariants.
+Furthermore, an uncaught exception escaping a <code>std::jthread</code> entry function invokes <code>std::terminate()</code>, aborting
+the entire process. Production C++ worker pools that isolate per-job faults must therefore catch exceptions inside
+each worker loop (often capturing them via <code>std::exception_ptr</code>) and store them alongside completed results.</p>
+<h3 id="191310-systems-analysis-and-interview-follow-ups"><a class="header" href="#191310-systems-analysis-and-interview-follow-ups">19.13.10 Systems Analysis and Interview Follow-Ups</a></h3>
+<ul>
+<li><strong>Dispatch Overhead and Throughput:</strong> Constructing the initial heap from <code>n</code> jobs takes O(n) time, and each of
+the <code>n</code> extractions costs O(log n) under the runqueue lock. With <code>w</code> workers and uniform job duration <code>d</code>, batch
+completion scales as approximately <code>⌈n / w⌉ × d</code> until lock contention saturates dispatch throughput.</li>
+<li><strong>Central Runqueue Contention:</strong> A single global heap mutex serializes all dispatch transitions and triggers
+cache-line ping-ponging across cores when jobs execute in microseconds. High-throughput runtimes such as Rust’s
+Tokio and the Go scheduler eliminate central contention by assigning each core a local runqueue and employing
+<strong>work stealing</strong> (Section 5.5), where idle workers steal tasks from peer queues only when local work runs dry.</li>
+<li><strong>Dynamic Task Submission:</strong> Extending the pool to accept jobs continuously while workers are active requires
+pairing the runqueue mutex with a <code>Condvar</code> and an explicit shutdown flag (Section 19.8.2) so workers block
+passively on an empty heap instead of exiting.</li>
+<li><strong>Starvation and Priority Inversion:</strong> Under sustained dynamic arrivals, SJF and strict priority scheduling
+require priority <strong>aging</strong> to bound maximum wait time (Section 19.13.4). In addition, if heterogeneous jobs share
+secondary locks, a low-priority job holding a mutex can stall an urgent job waiting on that mutex, inducing the
+<strong>priority inversion</strong> hazard analyzed in Section 5.4 (mitigated in real-time kernels via priority inheritance).</li>
+</ul>
+<div class="callout keyidea">
+<span class="label">Key idea</span>
+<p>Multiple worker threads can share a single mutex-protected priority heap without serializing execution when each
+critical section covers only the heap extraction. The ranking key controls dispatch order; job durations and worker
+concurrency govern completion order.</p>
+</div>
+
+<div class="callout caution">
+<span class="label">Watch out</span>
+<p>Dropping a <code>ScopedJoinHandle</code> inside <code>std::thread::scope</code> silently discards the <code>Result</code> returned by that worker
+closure. Any scheduler that must report individual worker failures must collect all handles and join each one
+explicitly.</p>
+</div>
+
 <div class="callout summary">
 <span class="label">Summary</span>
 <ul>

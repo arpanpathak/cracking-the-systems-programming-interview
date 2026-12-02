@@ -37,10 +37,10 @@
             const path_to_root = "";
             const default_light_theme = "coal";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "searchindex-2aec79a0.js";
+            window.path_to_searchindex_js = "searchindex-15058108.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-c196c8a9.js"></script>
+        <script src="toc-2a7b7fe2.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -1198,8 +1198,7 @@ make serve      # the browser edition at http://localhost:3000
 </ul>
 <h2 id="part-10-compact-implementations"><a class="header" href="#part-10-compact-implementations">Part 10: Compact implementations</a></h2>
 <ul>
-<li>
-<p><strong><a href="#drills-against-the-clock">Compact implementations</a></strong></p>
+<li><strong><a href="#drills-against-the-clock">Compact implementations</a></strong>
 <ul>
 <li><a href="#301-the-drills">30.1 The drills</a>
 <ul>
@@ -1227,6 +1226,44 @@ make serve      # the browser edition at http://localhost:3000
 <li><a href="#305-running-a-round">30.5 Running a round</a></li>
 <li><a href="#306-practicing-with-this-repository">30.6 Practicing with this repository</a></li>
 <li><a href="#307-questions-that-come-up">30.7 Questions that come up</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="part-11-scheduling"><a class="header" href="#part-11-scheduling">Part 11: Scheduling</a></h2>
+<ul>
+<li><strong><a href="#scheduling-jobs-by-policy">Scheduling jobs by policy</a></strong>
+<ul>
+<li><a href="#311-scheduling-policies-on-one-cpu">31.1 Scheduling policies on one CPU</a>
+<ul>
+<li><a href="#3111-a-single-rank-for-3-policies">31.1.1 A single rank for 3 policies</a></li>
+<li><a href="#3112-preemption-at-the-end-of-a-quantum">31.1.2 Preemption at the end of a quantum</a></li>
+<li><a href="#3113-the-program">31.1.3 The program</a></li>
+</ul>
+</li>
+<li><a href="#312-workers-that-pop-from-a-priority-heap">31.2 Workers that pop from a priority heap</a>
+<ul>
+<li><a href="#3121-version-1-with-unwrap">31.2.1 Version 1, with <code>unwrap</code></a></li>
+<li><a href="#3122-version-2-errors-as-values">31.2.2 Version 2: errors as values</a></li>
+</ul>
+</li>
+<li><a href="#313-the-complete-files-1">31.3 The complete files</a></li>
+<li><a href="#summary-27">Summary</a></li>
+<li><a href="#exercises-27">Exercises</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="part-12-sweep-lines"><a class="header" href="#part-12-sweep-lines">Part 12: Sweep lines</a></h2>
+<ul>
+<li>
+<p><strong><a href="#sweep-line-algorithms">Sweep-line algorithms</a></strong></p>
+<ul>
+<li><a href="#321-the-skyline-problem">32.1 The skyline problem</a></li>
+<li><a href="#322-an-ordered-multiset-of-active-heights">32.2 An ordered multiset of active heights</a></li>
+<li><a href="#323-events-at-the-same-coordinate">32.3 Events at the same coordinate</a></li>
+<li><a href="#324-a-trace">32.4 A trace</a></li>
+<li><a href="#325-the-program">32.5 The program</a></li>
+<li><a href="#summary-28">Summary</a></li>
+<li><a href="#exercises-28">Exercises</a></li>
 </ul>
 </li>
 <li>
@@ -1260,8 +1297,8 @@ make serve      # the browser edition at http://localhost:3000
 <li><a href="#c8-recursion-on-halves">C.8 Recursion on halves</a></li>
 <li><a href="#c9-the-eleven-versions-side-by-side">C.9 The eleven versions side by side</a></li>
 <li><a href="#c10-the-complete-files">C.10 The complete files</a></li>
-<li><a href="#summary-27">Summary</a></li>
-<li><a href="#exercises-27">Exercises</a></li>
+<li><a href="#summary-29">Summary</a></li>
+<li><a href="#exercises-29">Exercises</a></li>
 </ul>
 </li>
 </ul>
@@ -10738,6 +10775,85 @@ traversal time is O(n), with up to O(n) pending references for a wide tree. Call
 many children, so an individual call can take more than constant time. The example doubles each
 visited value through <code>map</code>.</p>
 <p>The <a href="#tree-iterator-complete-program">complete tree iterator program</a> below includes the example input and <code>main</code>.</p>
+<h3 id="1173-an-arena-tree-with-iterfrom_fn"><a class="header" href="#1173-an-arena-tree-with-iterfrom_fn">11.7.3 An arena tree with <code>iter::from_fn</code></a></h3>
+<p>Pointer-linked trees allocate or nest child structures directly inside parent nodes, coupling graph topology to
+ownership lifetimes. An <strong>arena</strong> representation decouples storage from topology by packing every <code>Node&lt;T&gt;</code> into
+a single contiguous <code>Vec&lt;Node&lt;T&gt;&gt;</code> and encoding parent-child edges as integer offsets (<code>usize</code>) into that backing
+vector. Rather than owning recursive child subtrees, each node stores <code>children: Vec&lt;usize&gt;</code>, and the tree tracks
+its entry point via <code>root: Option&lt;usize&gt;</code>.</p>
+<p>This flat layout pairs naturally with <code>std::iter::from_fn</code>, which synthesizes a stateful <code>Iterator</code> from a single
+closure without requiring a nominal <code>TreeIter</code> struct or a manual <code>impl Iterator</code> block. For the three-node tree
+rooted at index <code>0</code> with children <code>1</code> and <code>2</code>, preorder traversal yields <code>Root</code>, <code>Left Child</code>, and <code>Right Child</code>:</p>
+<pre><code class="language-rust">use std::iter;
+
+pub struct Node&lt;T&gt; {
+    pub value: T,
+    pub children: Vec&lt;usize&gt;,
+}
+
+pub struct Tree&lt;T&gt; {
+    pub arena: Vec&lt;Node&lt;T&gt;&gt;,
+    pub root: Option&lt;usize&gt;,
+}
+
+impl&lt;T&gt; Tree&lt;T&gt; {
+    pub fn dfs_iter(&amp;self) -&gt; impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt; {
+        // Automatically copies the Option&lt;usize&gt; out of &amp;self
+        let mut stack: Vec&lt;usize&gt; = self.root.into_iter().collect();
+
+        iter::from_fn(move || {
+            let current_idx = stack.pop()?;
+            let node = &amp;self.arena[current_idx];
+
+            // Reversing the reference iterator and extending the stack directly.
+            // Rust automatically handles the dereferencing here during extension.
+            stack.extend(node.children.iter().rev());
+
+            Some(node)
+        })
+    }
+}</code></pre>
+<p>Three standard-library mechanisms make <code>dfs_iter</code> concise while preserving Rust’s borrowing guarantees:</p>
+<ul>
+<li><strong>Closure-captured iterator state.</strong> <code>std::iter::from_fn</code> accepts any <code>FnMut() -&gt; Option&lt;T&gt;</code> closure and invokes
+it on each call to <code>Iterator::next</code>. Applying <code>move</code> transfers ownership of the local <code>stack: Vec&lt;usize&gt;</code> into
+the closure’s anonymous environment while capturing the shared reference <code>self: &amp;Tree&lt;T&gt;</code> by value (a cheap
+pointer copy). Lifetime elision on the return signature <code>impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt;</code> binds the returned
+iterator to the borrow of <code>self</code>, guaranteeing statically that the arena cannot be mutated or dropped while
+traversal is active.</li>
+<li><strong>Zero-or-one initialization via <code>Option::into_iter</code>.</strong> <code>Option&lt;T&gt;</code> implements <code>IntoIterator</code> as a collection of
+cardinality zero or one. Because <code>Option&lt;usize&gt;</code> implements <code>Copy</code>, <code>self.root.into_iter().collect()</code> copies the
+root handle out of <code>&amp;self</code> without moving from the tree, seeding <code>stack</code> with <code>[]</code> for an empty tree or <code>[0]</code>
+when a root exists.</li>
+<li><strong>Implicit copying through <code>Extend&lt;&amp;T&gt;</code>.</strong> Iterating over <code>node.children.iter().rev()</code> yields <code>&amp;usize</code>
+references, whereas <code>stack</code> holds owned <code>usize</code> indices. <code>stack.extend(...)</code> compiles without an explicit
+<code>.copied()</code> adapter because the standard library implements <code>Extend&lt;&amp;T&gt;</code> for <code>Vec&lt;T&gt;</code> whenever <code>T: Copy</code>. As in
+section 11.7.1, reversing the child slice places the leftmost child at the top of the LIFO stack so that the next
+<code>pop()</code> descends left-to-right.</li>
+</ul>
+<p>Tracing <code>dfs_iter</code> over the sample arena illustrates the stack transitions across all four calls to <code>next</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call to <code>next</code></th><th>Stack before</th><th>Popped</th><th>Pushed</th><th>Stack after</th><th>Yields</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><code>[0]</code></td><td>0</td><td>2, 1</td><td><code>[2, 1]</code></td><td><code>Root</code></td></tr>
+<tr><td>2</td><td><code>[2, 1]</code></td><td>1</td><td>nothing</td><td><code>[2]</code></td><td><code>Left Child</code></td></tr>
+<tr><td>3</td><td><code>[2]</code></td><td>2</td><td>nothing</td><td><code>[]</code></td><td><code>Right Child</code></td></tr>
+<tr><td>4</td><td><code>[]</code></td><td>nothing</td><td>nothing</td><td><code>[]</code></td><td><code>None</code></td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Memory layout and complexity.</strong> Storing <code>usize</code> handles on the traversal stack matches the 8-byte width of a
+shared reference on 64-bit architectures, but the arena places all <code>Node&lt;T&gt;</code> headers contiguously in a single
+allocation, improving spatial locality during sequential index lookups. Each node’s <code>children: Vec&lt;usize&gt;</code>
+remains an independent heap allocation (production graph engines flatten those edge lists into a single
+compressed-sparse-row array when eliminating per-node allocations). Asymptotically, every node is pushed and
+popped once, giving O(<em>n</em>) total traversal time and O(<em>n</em>) worst-case auxiliary stack space on shallow, high-fanout
+trees.</p>
+<p>The <a href="#arena-tree-iterator-complete-program">complete arena tree iterator program</a> below contains the full example
+and <code>main</code>.</p>
 <h2 id="118-finding-the-lowest-common-ancestor"><a class="header" href="#118-finding-the-lowest-common-ancestor">11.8 Finding the lowest common ancestor</a></h2>
 <p>An <strong>ancestor</strong> lies on the path from the root to a node. Here, a node also counts as its own
 ancestor. The <strong>lowest common ancestor</strong> is the deepest node shared by two such paths. You can find
@@ -11170,6 +11286,76 @@ LCA(4, 9) = 2
 LCA(8, 7) = 1
 LCA(2, 8) = 2
 </code></pre>
+<p><a id="arena-tree-iterator-complete-program"></a></p>
+<h3 id="arena-tree-iterator"><a class="header" href="#arena-tree-iterator">Arena tree iterator</a></h3>
+<p class="listing"><b>Listing 11.26</b> The complete program: <code>arena_tree_iterator.rs</code>.</p>
+
+<pre><code class="language-rust">use std::iter;
+
+pub struct Node&lt;T&gt; {
+    pub value: T,
+    pub children: Vec&lt;usize&gt;,
+}
+
+pub struct Tree&lt;T&gt; {
+    pub arena: Vec&lt;Node&lt;T&gt;&gt;,
+    pub root: Option&lt;usize&gt;,
+}
+
+impl&lt;T&gt; Tree&lt;T&gt; {
+    pub fn dfs_iter(&amp;self) -&gt; impl Iterator&lt;Item = &amp;Node&lt;T&gt;&gt; {
+        // Automatically copies the Option&lt;usize&gt; out of &amp;self
+        let mut stack: Vec&lt;usize&gt; = self.root.into_iter().collect();
+
+        iter::from_fn(move || {
+            let current_idx = stack.pop()?;
+            let node = &amp;self.arena[current_idx];
+
+            // Reversing the reference iterator and extending the stack directly.
+            // Rust automatically handles the dereferencing here during extension.
+            stack.extend(node.children.iter().rev());
+
+            Some(node)
+        })
+    }
+}
+
+fn main() {
+    // Setting up a flat-vector arena tree:
+    //      0
+    //     / \
+    //    1   2
+    let tree = Tree {
+        arena: vec![
+            Node {
+                value: "Root",
+                children: vec![1, 2],
+            },
+            Node {
+                value: "Left Child",
+                children: vec![],
+            },
+            Node {
+                value: "Right Child",
+                children: vec![],
+            },
+        ],
+        root: Some(0),
+    };
+
+    // Collect values via the zero-boilerplate iterator loop
+    let visited: Vec&lt;&amp;str&gt; = tree
+        .dfs_iter()
+        .map(|node| node.value)
+        .collect();
+
+    assert_eq!(visited, vec!["Root", "Left Child", "Right Child"]);
+    println!("{visited:?}");
+}</code></pre>
+<p>Run from <code>rust-interview-lab</code>:</p>
+<pre><code class="language-text">$ cargo run --bin arena_tree_iterator
+["Root", "Left Child", "Right Child"]
+</code></pre>
 <div class="summary" markdown="1">
 <h2 id="summary-10"><a class="header" href="#summary-10">Summary</a></h2>
 <ul>
@@ -11213,6 +11399,10 @@ independent of dictionary cardinality.</p>
 <p>A borrowed stack turns preorder traversal into an iterator without cloning node values.</p>
 </li>
 <li>
+<p>Packing nodes into a flat <code>Vec</code> arena decouples tree topology from pointer lifetimes, and <code>iter::from_fn</code>
+encapsulates a stack of <code>usize</code> indices inside a closure to produce a preorder iterator without a custom type.</p>
+</li>
+<li>
 <p>Lowest-common-ancestor searches need a stated target identity rule and assume both targets are present.</p>
 </li>
 </ul>
@@ -11228,6 +11418,8 @@ compare the heights.</li>
 <li>Add <code>words_with_prefix(&amp;self, prefix: &amp;str) -&gt; Vec&lt;String&gt;</code> to the trie.</li>
 <li>Reverse the iterator child insertion order and predict the resulting traversal.</li>
 <li>Pass one absent target to each ancestor function. Extend the result to record whether both targets were found.</li>
+<li>Implement a breadth-first <code>bfs_iter(&amp;self)</code> method on the arena tree of section 11.7.3 using <code>iter::from_fn</code>
+and a <code>VecDeque&lt;usize&gt;</code>. Verify the level-order traversal on a tree of depth 3.</li>
 </ol>
 <div style="break-before: page; page-break-before: always;"></div><img class="plate" src="art/ch12.png" alt="Valve, the robot who is the plumber of shortest paths, beside pipes and valves wired into a small weighted graph">
 <h1 id="graphs"><a class="header" href="#graphs">Graphs</a></h1>
@@ -34858,6 +35050,871 @@ Guard the atomic exchange with an inner <code>Relaxed</code> load spin loop to a
 With bare <code>acquire</code>/<code>release</code> methods, the permit leaks permanently and reduces effective concurrency. Returning an RAII <code>SemaphoreGuard</code> whose <code>Drop</code> releases the permit guarantees leak-free cleanup across panics and early returns.</p>
 <p><strong>“What criterion governs what to omit in a timed drill?”</strong>
 Match omissions strictly to the interview prompt’s stated scope, while explicitly naming every omitted production invariant (such as <code>// SAFETY:</code> proofs, RAII guards, cache-line optimization, or bounds enforcement) and noting where an omission alters asymptotic or concurrency behavior.</p>
+<div style="break-before: page; page-break-before: always;"></div><img class="plate" src="art/ch31.png" alt="Dispatcher, the robot who picks the next job by rank, beside a rack of job tickets sorted by rank that feeds two worker bots">
+<h1 id="scheduling-jobs-by-policy"><a class="header" href="#scheduling-jobs-by-policy">Scheduling jobs by policy</a></h1>
+<div class="covers" markdown="1">
+<p>This chapter covers</p>
+<ul>
+<li>Separating scheduling policy from dispatch mechanics by projecting policies onto a single min-heap sort key</li>
+<li>Quantum-bounded preemption and how round-robin and SRTF emerge from re-queuing timestamps</li>
+<li>Evaluating mean turnaround time across FCFS, SJF/SRTF, and priority policies</li>
+<li>Extending the priority heap to concurrent OS worker threads under <code>thread::scope</code></li>
+<li>Replacing panic-on-poison <code>.unwrap()</code> calls with value-based error propagation and analyzing handle-dropping semantics</li>
+</ul>
+</div>
+
+<p>Whenever the number of runnable tasks exceeds the available processor cores, a <strong>scheduler</strong> must arbitrate access
+to compute resources by deciding which job executes next and for how long. Section 15.6 examined round-robin
+time-slicing, which allocates equal processor shares to every runnable task. Real systems also schedule by intrinsic
+job attributes such as estimated service time or static urgency.</p>
+<p>Rather than writing a separate queue structure for every discipline, production dispatchers isolate <strong>mechanism</strong>
+(an ordered runqueue supporting logarithmic extraction of the minimum key) from <strong>policy</strong> (a ranking function that
+maps job metadata to an ordering key). This chapter formalizes that separation over Rust’s <code>BinaryHeap</code> (chapter 5),
+first on a single simulated CPU with a discrete quantum and then across concurrent worker threads sharing a
+mutex-protected priority queue.</p>
+<h2 id="311-scheduling-policies-on-one-cpu"><a class="header" href="#311-scheduling-policies-on-one-cpu">31.1 Scheduling policies on one CPU</a></h2>
+<p><strong>Problem formulation.</strong> Consider a single processor servicing a static batch of <em>n</em> jobs arriving simultaneously at
+logical clock <code>t = 0</code>. Each job <em>j</em> carries an identifier, a total CPU burst duration <code>time</code>, and a static integer
+<code>priority</code> (where smaller integers denote higher urgency). Execution proceeds in bounded slices of at most one
+<strong>quantum</strong> <em>q</em>: once a job consumes <em>q</em> clock units without finishing, the dispatcher preempts it and returns it to
+the ready set. We evaluate three classical arbitration policies:</p>
+<ul>
+<li><strong>First come, first served (FCFS):</strong> selects the job that has resided longest in the ready set.</li>
+<li><strong>Shortest job first (SJF):</strong> selects the job with the smallest remaining CPU burst.</li>
+<li><strong>Priority scheduling:</strong> selects the job with the smallest priority number.</li>
+</ul>
+<p>Applied to the four-job workload <code>a</code> (burst 5, priority 2), <code>b</code> (burst 2, priority 3), <code>c</code> (burst 3, priority 1),
+and <code>d</code> (burst 4, priority 1) under quantum <code>q = 2</code>, FCFS and SJF both complete the jobs in order <code>b, c, d, a</code>,
+whereas priority scheduling completes them in order <code>c, d, a, b</code>.</p>
+<p><strong>Baseline complexity.</strong> Storing runnable jobs in an unsorted <code>Vec</code> and performing a linear scan prior to each
+dispatch requires O(<em>n</em>) comparisons per slice. Over a schedule spanning <em>s</em> total slices, dispatch overhead scales
+as O(<em>s</em> × <em>n</em>).</p>
+<p><strong>Unified heap architecture.</strong> Projecting every policy onto a scalar <strong>rank</strong> allows a single binary min-heap of
+4-tuples <code>(rank, queued_at, index, time_left)</code> to serve all three disciplines. Because Rust compares tuples
+lexicographically from left to right (section 5.3.1), the heap enforces a strict total order: <code>rank</code> governs primary
+selection, <code>queued_at</code> (the logical clock instant at which the entry entered the heap) breaks ties in FIFO order so
+longer-waiting jobs run first, and the immutable input <code>index</code> breaks any residual tie deterministically. On each
+dispatch step, the scheduler extracts the minimum tuple in O(log <em>n</em>) time, advances the logical clock by
+<code>min(time_left, q)</code>, and reinserts unfinished jobs with an updated rank and <code>queued_at = clock</code>.</p>
+<h3 id="3111-unifying-three-policies-through-a-single-rank"><a class="header" href="#3111-unifying-three-policies-through-a-single-rank">31.1.1 Unifying three policies through a single rank</a></h3>
+<p>The <code>Policy::rank</code> method translates each discipline into an integer key computed from remaining burst and static
+priority:</p>
+<ul>
+<li><strong>FCFS as round-robin (<code>Policy::Fcfs =&gt; 0</code>).</strong> Assigning every job the constant rank <code>0</code> collapses primary key
+ordering and delegates selection entirely to <code>(queued_at, index)</code>. When a job exhausts its quantum and re-enters
+the heap stamped with the current clock, its timestamp strictly exceeds that of every waiting entry, placing it
+at the tail of the ready order. Combining a constant rank with quantum preemption therefore reproduces
+<strong>round-robin</strong> rotation (section 15.6) without a dedicated ring queue.</li>
+<li><strong>Preemptive SJF as SRTF (<code>Policy::Sjf =&gt; remaining</code>).</strong> Because the dispatcher recomputes <code>rank</code> on every
+reinsertion using the decremented <code>time_left</code>, a partially executed job competes with its remaining burst rather
+than its original length. This preemptive refinement is <strong>shortest remaining time first (SRTF)</strong>.</li>
+<li><strong>Strict priority with fair intra-level rotation (<code>Policy::Priority =&gt; priority</code>).</strong> Ranking by static priority
+dispatches urgent jobs ahead of lower-priority work. Jobs sharing the same priority value tie on the first tuple
+component and fall back to <code>queued_at</code>, cycling in round-robin fashion within their priority band. In our
+workload, jobs <code>c</code> and <code>d</code> (both priority 1) alternate slices until both retire.</li>
+</ul>
+<h3 id="3112-quantum-preemption-and-turnaround-analysis"><a class="header" href="#3112-quantum-preemption-and-turnaround-analysis">31.1.2 Quantum preemption and turnaround analysis</a></h3>
+<p>Upon popping <code>(.., index, left)</code> from the min-heap, the dispatcher compares <code>left</code> against <code>quantum</code> via
+<code>left.cmp(&amp;quantum)</code> and branches across two exhaustive cases:</p>
+<ol>
+<li><strong><code>Ordering::Greater</code> (preemption):</strong> More than one quantum of work remains. The dispatcher advances <code>clock</code> by
+<code>quantum</code>, decrements <code>left</code> by <code>quantum</code>, recomputes <code>policy.rank(left, job.priority)</code>, and pushes the updated
+entry back onto the heap stamped with the new <code>clock</code>.</li>
+<li><strong><code>Ordering::Less | Ordering::Equal</code> (completion):</strong> The job finishes within the current slice. The dispatcher
+advances <code>clock</code> by <code>left</code> and invokes <code>(jobs[index].run)()</code> to record its output.</li>
+</ol>
+<p>Tracing the eight heap extractions under <code>Policy::Sjf</code> demonstrates how recomputing the rank upon preemption keeps
+nearly finished jobs at the root of the heap:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Pop</th><th>Entry popped</th><th>Job</th><th>Clock after the slice</th><th>Entry pushed back</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td><code>(2, 0, 1, 2)</code></td><td>b</td><td>2</td><td>b completes</td></tr>
+<tr><td>2</td><td><code>(3, 0, 2, 3)</code></td><td>c</td><td>4</td><td><code>(1, 4, 2, 1)</code></td></tr>
+<tr><td>3</td><td><code>(1, 4, 2, 1)</code></td><td>c</td><td>5</td><td>c completes</td></tr>
+<tr><td>4</td><td><code>(4, 0, 3, 4)</code></td><td>d</td><td>7</td><td><code>(2, 7, 3, 2)</code></td></tr>
+<tr><td>5</td><td><code>(2, 7, 3, 2)</code></td><td>d</td><td>9</td><td>d completes</td></tr>
+<tr><td>6</td><td><code>(5, 0, 0, 5)</code></td><td>a</td><td>11</td><td><code>(3, 11, 0, 3)</code></td></tr>
+<tr><td>7</td><td><code>(3, 11, 0, 3)</code></td><td>a</td><td>13</td><td><code>(1, 13, 0, 1)</code></td></tr>
+<tr><td>8</td><td><code>(1, 13, 0, 1)</code></td><td>a</td><td>14</td><td>a completes</td></tr>
+</tbody>
+</table>
+</div>
+<p>At pop 3, <code>c</code> re-emerges ahead of <code>d</code>’s <code>(4, 0, 3, 4)</code> because its remaining work has dropped to 1, lowering its
+rank below <code>d</code>’s initial burst of 4. Figure 31.1 contrasts the resulting Gantt timelines across all three policies.</p>
+<figure>
+<img src="figures/ch31-quantum-schedule.svg" alt="Three timelines from clock 0 to 14, one per policy. Policy::Fcfs runs a, b, c, d, a, c, d, a, and the jobs finish as b at 4, c at 11, d at 13 and a at 14. Policy::Sjf runs b, c, c, d, d, a, a, a, and the jobs finish as b at 2, c at 5, d at 9 and a at 14. Policy::Priority runs c, d, c, d, a, a, a, b, and the jobs finish as c at 5, d at 7, a at 12 and b at 14.">
+<figcaption><b>Figure 31.1</b> The slices executed under each policy with a quantum of 2. Under <code>Policy::Fcfs</code>, the jobs take turns in round-robin order.</figcaption>
+</figure>
+<p>A standard metric for batch scheduling efficiency is <strong>turnaround time</strong>, defined as
+<code>T_turnaround = T_completion - T_arrival</code>. Because every job in this static workload arrives at <code>t = 0</code>, each job’s
+completion clock equals its turnaround time:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Policy</th><th>Completion times</th><th>Mean turnaround time</th></tr>
+</thead>
+<tbody>
+<tr><td>FCFS</td><td>b 4, c 11, d 13, a 14</td><td>(4 + 11 + 13 + 14) / 4 = 10.5</td></tr>
+<tr><td>SJF</td><td>b 2, c 5, d 9, a 14</td><td>(2 + 5 + 9 + 14) / 4 = 7.5</td></tr>
+<tr><td>Priority</td><td>c 5, d 7, a 12, b 14</td><td>(5 + 7 + 12 + 14) / 4 = 9.5</td></tr>
+</tbody>
+</table>
+</div>
+<p>SJF attains the minimal mean turnaround time (7.5), illustrating a classical theorem of scheduling theory: for any
+static job set arriving simultaneously, servicing jobs in non-decreasing order of processing time minimizes average
+turnaround time because every short job retires early rather than accumulating wait latency behind longer jobs.
+Round-robin yields the highest mean (10.5) because interleaving partial progress across all four jobs defers three
+of the four completions past clock 11, trading throughput efficiency for bounded interactive response time.</p>
+<h3 id="3113-the-program"><a class="header" href="#3113-the-program">31.1.3 The program</a></h3>
+<p class="listing"><b>Listing 31.1</b> A scheduler with 3 policies and a quantum, on 1 heap. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/shortest_job_first_scheduling.rs">src/bin/shortest_job_first_scheduling.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::{Ordering::*, Reverse},
+    collections::BinaryHeap,
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+} // Smaller priotiy means higher
+type JobState = Reverse&lt;(u32, u32, usize, u32)&gt;; // (rank, queued at, index, time left), smallest pops first
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], quantum: u32, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T,
+{
+    let mut clock = 0;
+    let mut heap = jobs
+        .iter()
+        .enumerate()
+        .map(|(index, job)| Reverse((policy.rank(job.time, job.priority), clock, index, job.time)))
+        .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;();
+
+    let mut results = Vec::with_capacity(jobs.len());
+    while let Some(Reverse((.., index, left))) = heap.pop() {
+        match left.cmp(&amp;quantum) {
+            Greater =&gt; {
+                clock += quantum;
+                let left = left - quantum;
+                heap.push(Reverse((
+                    policy.rank(left, jobs[index].priority),
+                    clock,
+                    index,
+                    left,
+                )));
+            }
+            Less | Equal =&gt; {
+                clock += left;
+                results.push((jobs[index].run)());
+            }
+        }
+    }
+    results
+}
+
+fn main() {
+    let job = |name, time, priority| Job {
+        run: move || format!("{name} done"),
+        time,
+        priority,
+    };
+    let jobs = [
+        job("a", 5, 2),
+        job("b", 2, 3),
+        job("c", 3, 1),
+        job("d", 4, 1),
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin shortest_job_first_scheduling
+fcfs     ["b done", "c done", "d done", "a done"]
+sjf      ["b done", "c done", "d done", "a done"]
+priority ["c done", "d done", "a done", "b done"]
+</code></pre>
+<p>Notable structural properties of Listing 31.1:</p>
+<ul>
+<li><strong>Min-heap inversion.</strong> <code>std::collections::BinaryHeap</code> implements a max-heap; wrapping each 4-tuple in
+<code>std::cmp::Reverse</code> reverses its <code>Ord</code> relation at zero runtime cost so <code>pop()</code> always yields the minimal tuple
+(section 5.3.2).</li>
+<li><strong>Deterministic initial ordering.</strong> Seeding every entry with <code>queued_at = 0</code> ensures that ties among initial
+entries break strictly by input <code>index</code>.</li>
+<li><strong>Irrelevant-field elision.</strong> Destructuring <code>while let Some(Reverse((.., index, left))) = heap.pop()</code> discards
+the sort keys (<code>rank</code> and <code>queued_at</code>) via the <code>..</code> rest pattern once extraction has already used them.</li>
+<li><strong>Logical-clock simulation.</strong> The loop advances a virtual counter without blocking any OS thread, deferring
+invocation of each job closure until its terminal slice. Section 31.2 transitions from simulated time to real
+concurrent execution.</li>
+<li><strong>Starvation under dynamic arrivals.</strong> Because Listing 31.1 processes a closed static batch, every job eventually
+terminates. In an open system receiving a steady stream of short or high-priority tasks, SJF and strict priority
+scheduling can delay long or low-priority work indefinitely, a liveness failure known as <strong>starvation</strong>.</li>
+</ul>
+<p><strong>Complexity.</strong> A job of duration <em>t</em> undergoes <code>⌈t / q⌉</code> dispatches. Across <em>s</em> total slices and <em>n</em> jobs, the
+heap performs <em>s</em> removals and at most <em>s</em> insertions, requiring O(<em>s</em> log <em>n</em>) time and O(<em>n</em>) auxiliary space.</p>
+<h2 id="312-workers-that-pop-from-a-priority-heap"><a class="header" href="#312-workers-that-pop-from-a-priority-heap">31.2 Workers that pop from a priority heap</a></h2>
+<p>Replacing the simulated processor of section 31.1 with multiple OS worker threads shifts the problem from logical
+time-slicing to concurrent dispatch synchronization. Before spawning workers, the scheduler constructs a single
+<code>Mutex&lt;BinaryHeap&lt;JobState&gt;&gt;</code> populated with the entire batch. A fixed cohort of worker threads then loops,
+acquiring the heap mutex solely to extract the lowest-ranked job before executing that job concurrently without
+holding any lock. Two implementations follow: version 1 panics on poisoned mutexes via <code>.unwrap()</code>, while version 2
+surfaces lock failures through <code>Result</code> and <code>?</code>.</p>
+<p><strong>Problem formulation.</strong> Two worker threads execute the four jobs <code>a</code>, <code>b</code>, <code>c</code>, and <code>d</code> from section 31.1. Each
+closure now simulates real compute latency by sleeping for 50, 20, 30, or 40 ms before returning its identifier,
+while retaining its static metadata (<code>time</code> of 5, 2, 3, or 4 and <code>priority</code> of 2, 3, 1, or 1). The scheduler returns
+results in the chronological order in which workers complete them.</p>
+<p><strong>Concurrency architecture.</strong> Whereas the general-purpose thread pools of sections 18.2 through 18.7 ingest
+unbounded work streams over channels and block idle workers on condition variables, a fixed-batch scheduler knows
+its entire workload before startup. Consequently, an empty heap signals permanent termination rather than transient
+idleness. Each queue entry has type <code>Reverse((u32, Duration, usize))</code>, pairing <code>rank</code> with the elapsed duration
+since <code>start</code> measured via <code>std::time::Instant</code>, a monotonic clock immune to wall-clock adjustments. Populating
+entries in slice order establishes non-decreasing timestamps that preserve input order on rank ties. Launching
+workers inside <code>std::thread::scope</code> (section 16.1.3) establishes a lexical join barrier: because the scope blocks
+until every worker exits, workers borrow <code>jobs</code>, <code>heap</code>, and <code>results</code> directly from <code>schedule</code>’s stack frame
+without reference-counted <code>Arc</code> wrappers.</p>
+<h3 id="3121-version-1-with-unwrap"><a class="header" href="#3121-version-1-with-unwrap">31.2.1 Version 1, with <code>unwrap</code></a></h3>
+<p>Listing 31.2 presents the initial scoped-thread implementation using <code>.unwrap()</code>.</p>
+<p class="listing"><b>Listing 31.2</b> 2 workers that pop jobs from a priority heap. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/multi_thread_job_scheduling.rs">src/bin/multi_thread_job_scheduling.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+// Reverse&lt;(rank, time queued, job_index)&gt;
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; Vec&lt;T&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now();
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let next = heap.lock().unwrap().pop();
+                    let Some(Reverse((.., index))) = next else {
+                        break;
+                    };
+                    let out = (jobs[index].run)();
+                    results.lock().unwrap().push(out);
+                }
+            });
+        }
+    });
+
+    results.into_inner().unwrap()
+}
+
+fn main() {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs));
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf));
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority));
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin multi_thread_job_scheduling
+fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>Each iteration of a worker loop executes three strictly separated phases:</p>
+<ol>
+<li><strong>Bounded critical section for extraction.</strong> The statement <code>let next = heap.lock().unwrap().pop();</code> acquires the
+heap mutex, removes the highest-priority entry, and drops the temporary <code>MutexGuard</code> at the terminating
+semicolon. Releasing the lock before executing the job preserves parallelism across workers, avoiding the
+lock-serialization defect diagnosed in section 18.3.</li>
+<li><strong>Termination check.</strong> When <code>next</code> is <code>None</code>, the <code>let ... else</code> statement exits the loop via <code>break</code>,
+terminating the worker thread cleanly.</li>
+<li><strong>Lock-free execution and synchronized collection.</strong> The worker invokes <code>(jobs[index].run)()</code> outside every
+critical section, then briefly acquires <code>results</code> to push the return value. Because workers append upon
+completion rather than dispatch, <code>results</code> records empirical completion order.</li>
+</ol>
+<p>Dispatch order and completion order decouple immediately once multiple workers execute variable-duration tasks in
+parallel (Figure 31.2). Under <code>Policy::Priority</code>, the two workers claim <code>c</code> (priority 1, 30 ms) and <code>d</code>
+(priority 1, 40 ms) at <code>t = 0</code>. At 30 ms, worker 1 retires <code>c</code> and dispatches <code>a</code> (priority 2, 50 ms), running it
+until 80 ms. At 40 ms, worker 2 retires <code>d</code> and dispatches <code>b</code> (priority 3, 20 ms), which finishes at 60 ms, 20 ms
+before the higher-priority job <code>a</code>. Static priority constrains admission order, not retirement order.</p>
+<figure>
+<img src="figures/ch31-heap-workers.svg" alt="Three timelines from 0 to 90 ms, each with 2 worker lanes. Policy::Fcfs pops a, b, c, d: worker 1 runs a from 0 to 50 and d from 50 to 90, worker 2 runs b from 0 to 20 and c from 20 to 50, and a and c both end at 50 ms. Policy::Sjf pops b, c, d, a: worker 1 runs b from 0 to 20 and d from 20 to 60, worker 2 runs c from 0 to 30 and a from 30 to 80, so the results are b, c, d, a. Policy::Priority pops c, d, a, b: worker 1 runs c from 0 to 30 and a from 30 to 80, worker 2 runs d from 0 to 40 and b from 40 to 60, so the results are c, d, b, a.">
+<figcaption><b>Figure 31.2</b> 2 workers and 4 jobs under each policy. The pop order follows the rank; the order of the results follows the completion times.</figcaption>
+</figure>
+<p>Parallel completion times also introduce timing-dependent nondeterminism. Under <code>Policy::Fcfs</code>, worker 1 finishes
+<code>a</code> at roughly 50 ms while worker 2 finishes <code>b</code> (20 ms) followed by <code>c</code> (30 ms), arriving at the same 50 ms
+boundary. Whichever thread wins the <code>results</code> mutex appends first: across 30 consecutive runs, the binary produced
+<code>["b", "a", "c", "d"]</code> 27 times and <code>["b", "c", "a", "d"]</code> 3 times. Under SJF and priority scheduling, all
+completion timestamps are separated by at least 10 ms, yielding identical outputs across all 30 runs.</p>
+<p>Type-system and synchronization invariants in Listing 31.2:</p>
+<ul>
+<li><strong><code>F: Fn() -&gt; T + Sync</code>.</strong> Every worker invokes job closures through the shared immutable slice <code>&amp;jobs</code>. Sending
+a shared reference <code>&amp;[Job&lt;F&gt;]</code> across thread boundaries requires <code>Job&lt;F&gt;: Sync</code>, which in turn requires <code>F: Sync</code>
+(section 16.1.4).</li>
+<li><strong><code>T: Send</code>.</strong> Each worker constructs a <code>T</code> on its own thread and moves it into the shared <code>results</code> vector that
+the calling thread later consumes, requiring ownership transfer across threads.</li>
+<li><strong>Zero-cost lock unwrapping.</strong> Once <code>thread::scope</code> returns, static borrow rules guarantee no concurrent handle to
+<code>results</code> survives. Calling <code>results.into_inner()</code> consumes the <code>Mutex</code> by value and retrieves the underlying
+<code>Vec&lt;T&gt;</code> without invoking a lock syscall.</li>
+<li><strong>Mutex poisoning.</strong> Calling <code>.unwrap()</code> on <code>lock()</code> or <code>into_inner()</code> panics if the mutex is poisoned, a state
+entered only when another thread panics while holding the guard (section 16.6).</li>
+</ul>
+<h3 id="3122-version-2-errors-as-values"><a class="header" href="#3122-version-2-errors-as-values">31.2.2 Version 2: errors as values</a></h3>
+<p>Library code should report synchronization failures to callers rather than aborting through <code>.unwrap()</code>. Version 2
+introduces the alias <code>type ScheduledJob&lt;T, E&gt; = Result&lt;Vec&lt;T&gt;, E&gt;</code>, updates <code>schedule</code> to return
+<code>ScheduledJob&lt;T, String&gt;</code>, and changes <code>main</code> to return <code>Result&lt;(), String&gt;</code>. All domain types, job definitions, and
+console output stay unchanged; only <code>schedule</code> changes (Listing 31.3).</p>
+<p class="listing"><b>Listing 31.3</b> <code>schedule</code> with errors returned as values (lines 35 to 76). <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/job_scheduling_worker_with_error_propagation.rs">src/bin/job_scheduling_worker_with_error_propagation.rs</a></p>
+
+<pre><code class="language-rust">fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; ScheduledJob&lt;T, String&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now(); // Monotonic Clock which never goes backward.
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| -&gt; Result&lt;(), String&gt; {
+                loop {
+                    let Reverse((.., index)) = heap
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .pop()
+                        .ok_or("worker polled an empty queue")?;
+
+                    let out = (jobs[index].run)();
+                    results
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .push(out);
+                }
+            });
+        }
+    });
+
+    heap.into_inner()
+        .map_err(|e| e.to_string())?;
+    results
+        .into_inner()
+        .map_err(|e| e.to_string())
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin job_scheduling_worker_with_error_propagation
+fcfs     ["b", "a", "c", "d"]
+sjf      ["b", "c", "d", "a"]
+priority ["c", "d", "b", "a"]
+</code></pre>
+<p>Annotating each worker closure with <code>-&gt; Result&lt;(), String&gt;</code> enables fallible <code>?</code> propagation across the loop body,
+yielding two distinct exit paths:</p>
+<ol>
+<li><strong>Poisoned mutex.</strong> <code>heap.lock()</code> or <code>results.lock()</code> returns <code>Err(PoisonError)</code>. Chaining
+<code>.map_err(|e| e.to_string())?</code> translates the lock error into an owned <code>String</code> and aborts the worker loop.</li>
+<li><strong>Exhausted queue.</strong> <code>pop()</code> yields <code>None</code>, which <code>.ok_or("worker polled an empty queue")</code> promotes to
+<code>Err(&amp;str)</code>. The <code>?</code> operator converts <code>&amp;str</code> into <code>String</code> through <code>From</code> and exits the closure cleanly,
+eliminating the need for an explicit <code>break</code>.</li>
+</ol>
+<p>Notice a subtle interaction with <code>std::thread::scope</code>. Every call to <code>s.spawn</code> returns a <code>ScopedJoinHandle&lt;Result&lt;(), String&gt;&gt;</code>,
+which Listing 31.3 drops immediately. Although <code>thread::scope</code> guarantees that every spawned thread joins before the
+scope exits, dropping the handles discards each closure’s <code>Result</code>. Inside the scope, a worker that terminates due
+to a poisoned mutex is therefore indistinguishable from one that drains an empty queue. Error reporting to the
+caller of <code>schedule</code> instead relies on the post-scope <code>heap.into_inner()</code> and <code>results.into_inner()</code> checks, which
+inspect both mutexes for poison and propagate any <code>Err</code> through <code>?</code>.</p>
+<p>Neither version intercepts panics originating inside a user job closure. When a scoped worker panics and its
+<code>ScopedJoinHandle</code> is not manually joined, <code>thread::scope</code> waits for all sibling workers to finish and then resumes
+the panic on the calling thread.</p>
+<p><strong>Complexity.</strong> Building the binary heap via <code>collect</code> takes O(<em>n</em>) time using Floyd’s linear-time heapification,
+and each of the <em>n</em> extractions costs O(log <em>n</em>) under the heap lock. Given <em>w</em> workers and uniform job duration
+<em>d</em>, wall-clock completion time approaches <code>⌈n / w⌉ × d</code>, bounded by lock contention when <em>d</em> approaches the cost
+of mutex acquisition.</p>
+<h2 id="313-the-complete-files-1"><a class="header" href="#313-the-complete-files-1">31.3 The complete files</a></h2>
+<p>Listing 31.4 reproduces version 2 in full, including <code>main</code> and the four-job benchmark workload.</p>
+<p class="listing"><b>Listing 31.4</b> Version 2, with errors returned as values. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/job_scheduling_worker_with_error_propagation.rs">src/bin/job_scheduling_worker_with_error_propagation.rs</a></p>
+
+<pre><code class="language-rust">use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+type ScheduledJob&lt;T, E&gt; = Result&lt;Vec&lt;T&gt;, E&gt;;
+
+struct Job&lt;F&gt; {
+    run: F,
+    time: u32,
+    priority: u32,
+}
+
+type JobState = Reverse&lt;(u32, Duration, usize)&gt;;
+
+enum Policy {
+    Fcfs,
+    Sjf,
+    Priority,
+}
+
+impl Policy {
+    fn rank(&amp;self, remaining: u32, priority: u32) -&gt; u32 {
+        match self {
+            Policy::Fcfs =&gt; 0,
+            Policy::Sjf =&gt; remaining,
+            Policy::Priority =&gt; priority,
+        }
+    }
+}
+
+fn schedule&lt;F, T&gt;(jobs: &amp;[Job&lt;F&gt;], workers: usize, policy: Policy) -&gt; ScheduledJob&lt;T, String&gt;
+where
+    F: Fn() -&gt; T + Sync,
+    T: Send,
+{
+    let start = Instant::now(); // Monotonic Clock which never goes backward.
+    let heap = Mutex::new(
+        jobs.iter()
+            .enumerate()
+            .map(|(index, job)| {
+                Reverse((policy.rank(job.time, job.priority), start.elapsed(), index))
+            })
+            .collect::&lt;BinaryHeap&lt;JobState&gt;&gt;(),
+    );
+    let results = Mutex::new(Vec::with_capacity(jobs.len()));
+
+    thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| -&gt; Result&lt;(), String&gt; {
+                loop {
+                    let Reverse((.., index)) = heap
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .pop()
+                        .ok_or("worker polled an empty queue")?;
+
+                    let out = (jobs[index].run)();
+                    results
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .push(out);
+                }
+            });
+        }
+    });
+
+    heap.into_inner()
+        .map_err(|e| e.to_string())?;
+    results
+        .into_inner()
+        .map_err(|e| e.to_string())
+}
+
+fn main() -&gt; Result&lt;(), String&gt; {
+    let jobs: [Job&lt;fn() -&gt; &amp;'static str&gt;; 4] = [
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(50));
+                "a"
+            },
+            time: 5,
+            priority: 2,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(20));
+                "b"
+            },
+            time: 2,
+            priority: 3,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(30));
+                "c"
+            },
+            time: 3,
+            priority: 1,
+        },
+        Job {
+            run: || {
+                thread::sleep(Duration::from_millis(40));
+                "d"
+            },
+            time: 4,
+            priority: 1,
+        },
+    ];
+
+    println!("fcfs     {:?}", schedule(&amp;jobs, 2, Policy::Fcfs)?);
+    println!("sjf      {:?}", schedule(&amp;jobs, 2, Policy::Sjf)?);
+    println!("priority {:?}", schedule(&amp;jobs, 2, Policy::Priority)?);
+    Ok(())
+}</code></pre>
+<div class="summary" markdown="1">
+<h2 id="summary-27"><a class="header" href="#summary-27">Summary</a></h2>
+<ul>
+<li>Projecting scheduling policies onto a scalar rank unifies FCFS, SJF/SRTF, and priority scheduling over a single
+binary min-heap of <code>(rank, queued_at, index, time_left)</code> tuples.</li>
+<li>Under quantum-bounded preemption, stamping reinserted jobs with the current logical clock places them behind
+every waiting entry of equal rank, deriving round-robin rotation directly from FCFS.</li>
+<li>For a static simultaneous arrival set, servicing the shortest remaining burst first minimizes mean turnaround
+time (7.5 versus 9.5 for priority scheduling and 10.5 for round-robin on the section 31.1 workload).</li>
+<li>Scoped worker threads can share a <code>Mutex&lt;BinaryHeap&lt;_&gt;&gt;</code> concurrently when each worker confines its critical
+section to the pop statement; policy dictates dispatch order, while job durations and worker count dictate
+completion order.</li>
+<li>Dropping a <code>ScopedJoinHandle</code> inside <code>thread::scope</code> discards the worker closure’s <code>Result</code>; reporting
+individual worker errors requires collecting and joining every handle explicitly.</li>
+</ul>
+</div>
+
+<h2 id="exercises-27"><a class="header" href="#exercises-27">Exercises</a></h2>
+<ol>
+<li>Extend <code>Job</code> in Listing 31.1 with an explicit arrival timestamp so jobs enter the min-heap only once the logical
+clock reaches their arrival time. Compute each job’s turnaround time (<code>completion - arrival</code>) and compare mean
+turnaround across all three policies.</li>
+<li>Construct an arrival stream that injects a unit-length job (<code>time = 1</code>) on every slice and demonstrate
+indefinite starvation of a length-8 job under <code>Policy::Sjf</code>. Implement <strong>aging</strong> by subtracting accrued waiting
+time from each job’s rank, and verify that the length-8 job completes.</li>
+<li>Run Listing 31.2 with <code>workers</code> set to 1, 2, and 4 under all three policies. Record the completion sequences and
+sketch the corresponding multi-lane execution timelines modeled on Figure 31.2.</li>
+<li>Collect every <code>ScopedJoinHandle</code> returned by <code>s.spawn</code> in Listing 31.3, return <code>Ok(())</code> on an empty heap so
+normal worker exit is distinct from failure, and join all handles so <code>schedule</code> propagates the first worker
+error directly.</li>
+</ol>
+<div style="break-before: page; page-break-before: always;"></div><img class="plate" src="art/ch32.png" alt="Sweeper, the robot who reads the city one edge at a time, beside a vertical sweep line passing over a row of buildings">
+<h1 id="sweep-line-algorithms"><a class="header" href="#sweep-line-algorithms">Sweep-line algorithms</a></h1>
+<div class="covers" markdown="1">
+<p>This chapter covers</p>
+<ul>
+<li>Transforming 2D geometric envelope queries into a 1D sorted event stream</li>
+<li>Deriving the active-set data structure (<code>BTreeMap</code> multiset) when <code>BinaryHeap</code> cannot delete arbitrary elements</li>
+<li>Encoding tie-breaking invariants via derived <code>Ord</code> to prevent degenerate skyline key points</li>
+<li>Implementing and tracing the skyline algorithm in O(n log n) time and O(n) space</li>
+</ul>
+</div>
+
+<p>Numerous problems in computational geometry ask for an aggregate property across every coordinate along an axis:
+which intervals cover a timestamp, which overlapping rectangle defines the upper contour at coordinate <em>x</em>, or
+which pairs of line segments intersect. Evaluating that property by testing all <em>n</em> geometric primitives at every
+candidate coordinate yields an O(<em>n</em>²) quadratic algorithm. A <strong>sweep-line</strong> algorithm eliminates redundant work by
+advancing an imaginary vertical line <em>x = t</em> monotonically from left to right and halting exclusively at discrete
+<strong>event points</strong> where the combinatorial structure can change. Between consecutive events, the subset of primitives
+intersecting the sweep line, termed the <strong>active set</strong> (or sweep-line status), remains invariant.</p>
+<p>Michael Shamos and Dan Hoey introduced the plane-sweep method in 1976 to detect segment intersections in O(<em>n</em> log <em>n</em>)
+time, and Jon Bentley and Thomas Ottmann generalized it in 1979 to report all <em>k</em> intersections in
+O((<em>n</em> + <em>k</em>) log <em>n</em>) time. Since then, plane sweeping has served as a foundational algorithmic framework across
+VLSI design-rule verification, graphics rasterization, and spatial indexing. This chapter develops a sweep-line
+solution for the classical skyline problem, deriving both its active-set representation and its event-ordering
+invariants directly from the geometry of the output.</p>
+<h2 id="321-the-skyline-problem"><a class="header" href="#321-the-skyline-problem">32.1 The skyline problem</a></h2>
+<p><strong>Problem formulation.</strong> Given <em>n</em> axis-aligned rectangular buildings resting on a common baseline <code>y = 0</code>, each
+specified by a triple <code>[left, right, height]</code> with <code>left &lt; right</code> and <code>height &gt; 0</code>, compute the <strong>skyline</strong>: the
+upper envelope of the union of all rectangles. Formally, the skyline defines a right-continuous, piecewise-constant
+step function:</p>
+<pre><code class="language-text">H(x) = max({0} ∪ { h_i : left_i &lt;= x &lt; right_i })
+</code></pre>
+<p>Because <em>H</em>(<em>x</em>) is constant between discontinuities, the output encodes the silhouette minimally as an ordered
+sequence of <strong>key points</strong> <code>[x, H(x)]</code>, emitting one point at every abscissa <em>x</em> where <em>H</em>(<em>x</em>) jumps to a new
+value (with no two consecutive key points sharing the same height). For the five buildings <code>[2, 9, 10]</code>,
+<code>[3, 7, 15]</code>, <code>[5, 12, 12]</code>, <code>[15, 20, 10]</code>, and <code>[19, 24, 8]</code>, the upper envelope consists of seven key points:
+<code>[2, 10]</code>, <code>[3, 15]</code>, <code>[7, 12]</code>, <code>[12, 0]</code>, <code>[15, 10]</code>, <code>[20, 8]</code>, and <code>[24, 0]</code> (Figure 32.1).</p>
+<figure>
+<img src="figures/ch32-skyline.svg" alt="Five shaded buildings on an x axis from 0 to 25: [2, 9, 10], [3, 7, 15], [5, 12, 12], [15, 20, 10] and [19, 24, 8]. A thick outline follows the tallest building at every x. Seven key points are marked on the outline: [2, 10], [3, 15], [7, 12], [12, 0], [15, 10], [20, 8] and [24, 0].">
+<figcaption><b>Figure 32.1</b> 5 buildings and their skyline. A key point marks every change in the height of the outline.</figcaption>
+</figure>
+<p><strong>Quadratic baseline.</strong> Because <em>H</em>(<em>x</em>) can change only at a building’s vertical boundary, evaluating <em>H</em>(<em>x</em>) by
+scanning all <em>n</em> buildings at each of the <code>2n</code> distinct boundary coordinates produces the exact silhouette, but at
+O(<em>n</em>) cost per boundary and O(<em>n</em>²) overall time.</p>
+<p><strong>Sweep-line reduction.</strong> Decomposing each rectangle <code>[left, right, height]</code> into two boundary events transforms
+the 2D spatial problem into a 1D chronological scan over <code>2n</code> events sorted by coordinate: a left edge inserts
+<code>height</code> into the active set, and a right edge deletes <code>height</code>. Immediately after processing each event at
+coordinate <em>x</em>, the maximum element of the active set equals <em>H</em>(<em>x</em>). Comparing that maximum against the previous
+emitted height <code>prev_max</code> detects every true discontinuity of <em>H</em>(<em>x</em>) in a single pass.</p>
+<h2 id="322-an-ordered-multiset-of-active-heights"><a class="header" href="#322-an-ordered-multiset-of-active-heights">32.2 An ordered multiset of active heights</a></h2>
+<p>The sweep-line status structure must satisfy three operational contracts:</p>
+<ol>
+<li><strong>Insert</strong> a building’s height upon crossing its left boundary.</li>
+<li><strong>Delete</strong> one specific height upon crossing its right boundary.</li>
+<li><strong>Query the maximum</strong> among all currently active heights.</li>
+</ol>
+<p>Rust’s <code>BinaryHeap</code> (chapter 5) satisfies insertion in O(log <em>n</em>) time and maximum inspection in O(1) time, but its
+implicit heap array provides no O(log <em>n</em>) deletion of an arbitrary interior value. To support arbitrary deletion
+cleanly, we represent the active set as a <strong>multiset</strong> backed by <code>BTreeMap&lt;i32, i32&gt;</code>, mapping each active height
+key to its multiplicity (the count of currently spanning buildings of that height). Multiplicity tracking preserves
+correctness when two overlapping buildings share the same elevation: retiring one building decrements the count
+without erasing the height still sustained by the surviving building.</p>
+<p>Because <code>BTreeMap</code> maintains keys in sorted order inside a cache-friendly B-tree, insertion, deletion, and extremum
+retrieval (<code>keys().next_back()</code>) all execute in O(log <em>n</em>) time. Seeding the map with the sentinel <code>(0, 1)</code> models
+the infinite ground plane at <code>y = 0</code>. Since no <code>End</code> event ever removes height <code>0</code>, the map remains strictly
+non-empty throughout the sweep, and the maximum automatically returns to <code>0</code> whenever the last active building in a
+contiguous cluster terminates.</p>
+<h2 id="323-events-at-the-same-coordinate"><a class="header" href="#323-events-at-the-same-coordinate">32.3 Events at the same coordinate</a></h2>
+<p>Each building contributes two tuples, <code>(left, Event::Start(Reverse(height)))</code> and <code>(right, Event::End(height))</code>.
+Sorting these <code>2n</code> tuples orders events primarily by coordinate <em>x</em>. When multiple edges coincide at the same
+abscissa <em>x</em>, however, processing them in arbitrary order corrupts the right-continuous step function <em>H</em>(<em>x</em>) by
+introducing transient, zero-width spikes or redundant steps.</p>
+<p>Rust’s <code>#[derive(Eq, PartialEq, Ord, PartialOrd)]</code> on <code>Event</code> resolves coincident edges deterministically through
+three lexicographical ordering invariants:</p>
+<ol>
+<li><strong>Starts precede ends (<code>Start</code> declared before <code>End</code>).</strong> Derived <code>Ord</code> ranks enum variants in declaration order,
+so every entering building at <em>x</em> enters the active set before any departing building at <em>x</em> leaves it. When two
+buildings of equal height abut along a shared wall (for example, <code>[0, 5, 10]</code> and <code>[5, 8, 10]</code>), inserting the
+second height-10 building first increments the count from 1 to 2 before the first building decrements it back to
+<ol>
+<li>The maximum stays continuously at 10, preventing a spurious drop to <code>[5, 0]</code> followed by a false climb back
+to <code>[5, 10]</code>.</li>
+</ol>
+</li>
+<li><strong>Tallest starts first (<code>Start(Reverse(height))</code>).</strong> Wrapping the start height in <code>Reverse</code> sorts taller
+entering buildings ahead of shorter ones at the same <em>x</em>. The tallest building elevates the active maximum
+immediately on the first event, emitting one upward transition; subsequent shorter starts at <em>x</em> leave the
+maximum unchanged and emit nothing. Without <code>Reverse</code>, ascending heights would emit a staircase of false
+intermediate key points at the same abscissa <em>x</em>.</li>
+<li><strong>Shortest ends first (<code>End(height)</code>).</strong> Comparing departure heights in natural ascending order removes shorter
+buildings before taller ones at the same <em>x</em>. While the tallest departing building remains in the active set,
+removing shorter buildings leaves the maximum unchanged; only removing the final tallest building lowers the
+maximum and emits the single true downward transition.</li>
+</ol>
+<p>Together, these three rules guarantee that processing events one by one produces the exact canonical silhouette
+without requiring a post-processing pass to deduplicate coincident <em>x</em>-coordinates.</p>
+<h2 id="324-a-trace"><a class="header" href="#324-a-trace">32.4 A trace</a></h2>
+<p>The table below traces all 10 sorted events for the five buildings in Figure 32.1, recording the sorted multiset of
+active heights, the resulting maximum <em>H</em>(<em>x</em>), and each emitted key point:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th><code>x</code></th><th>Event</th><th>Active heights</th><th>Maximum</th><th>Key point</th></tr>
+</thead>
+<tbody>
+<tr><td>2</td><td><code>Start(Reverse(10))</code></td><td>0, 10</td><td>10</td><td><code>[2, 10]</code></td></tr>
+<tr><td>3</td><td><code>Start(Reverse(15))</code></td><td>0, 10, 15</td><td>15</td><td><code>[3, 15]</code></td></tr>
+<tr><td>5</td><td><code>Start(Reverse(12))</code></td><td>0, 10, 12, 15</td><td>15</td><td></td></tr>
+<tr><td>7</td><td><code>End(15)</code></td><td>0, 10, 12</td><td>12</td><td><code>[7, 12]</code></td></tr>
+<tr><td>9</td><td><code>End(10)</code></td><td>0, 12</td><td>12</td><td></td></tr>
+<tr><td>12</td><td><code>End(12)</code></td><td>0</td><td>0</td><td><code>[12, 0]</code></td></tr>
+<tr><td>15</td><td><code>Start(Reverse(10))</code></td><td>0, 10</td><td>10</td><td><code>[15, 10]</code></td></tr>
+<tr><td>19</td><td><code>Start(Reverse(8))</code></td><td>0, 8, 10</td><td>10</td><td></td></tr>
+<tr><td>20</td><td><code>End(10)</code></td><td>0, 8</td><td>8</td><td><code>[20, 8]</code></td></tr>
+<tr><td>24</td><td><code>End(8)</code></td><td>0</td><td>0</td><td><code>[24, 0]</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>At <code>x = 5</code>, inserting height 12 into <code>{0, 10, 15}</code> leaves the maximum unchanged at 15, so the building remains
+occluded behind the taller tower until <code>x = 7</code>, when <code>End(15)</code> removes 15 from the active set and exposes height
+12 as the new silhouette boundary <code>[7, 12]</code>.</p>
+<h2 id="325-the-program"><a class="header" href="#325-the-program">32.5 The program</a></h2>
+<p class="listing"><b>Listing 32.1</b> The skyline with a sweep line and an ordered multiset. <a href="https://github.com/arpanpathak/cracking-the-systems-programming-interview/blob/prep-v2/rust-interview-lab/src/bin/skyline_problem.rs">src/bin/skyline_problem.rs</a></p>
+
+<pre><code class="language-rust">use std::{cmp::Reverse, collections::BTreeMap};
+
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+enum Event {
+    Start(Reverse&lt;i32&gt;),
+    End(i32),
+}
+
+fn get_skyline(buildings: &amp;[[i32; 3]]) -&gt; Vec&lt;[i32; 2]&gt; {
+    let mut events: Vec&lt;(i32, Event)&gt; = buildings
+        .iter()
+        .flat_map(|&amp;[left, right, height]| {
+            [
+                (left, Event::Start(Reverse(height))),
+                (right, Event::End(height)),
+            ]
+        })
+        .collect();
+
+    events.sort_unstable();
+
+    let mut active = BTreeMap::from([(0, 1)]);
+    let mut skyline = Vec::new();
+    let mut prev_max = 0;
+
+    for (x, event) in events {
+        match event {
+            Event::Start(Reverse(h)) =&gt; *active.entry(h).or_default() += 1,
+            Event::End(h) =&gt; {
+                let count = active.entry(h).or_default();
+                *count -= 1;
+
+                if *count == 0 {
+                    active.remove(&amp;h);
+                }
+
+                // OR
+                // if active.get_mut(&amp;h).is_some_and(|c| { *c -= 1; *c == 0 }) {
+                //    active.remove(&amp;h);
+                // }
+            }
+        }
+
+        if let Some(&amp;curr_max) = active.keys().next_back()
+            &amp;&amp; curr_max != prev_max
+        {
+            skyline.push([x, curr_max]);
+            prev_max = curr_max;
+        }
+    }
+
+    skyline
+}
+
+fn main() {
+    let buildings = [
+        [2, 9, 10],
+        [3, 7, 15],
+        [5, 12, 12],
+        [15, 20, 10],
+        [19, 24, 8],
+    ];
+
+    println!("{:?}", get_skyline(&amp;buildings));
+}</code></pre>
+<pre><code class="language-text">$ cargo run --bin skyline_problem
+[[2, 10], [3, 15], [7, 12], [12, 0], [15, 10], [20, 8], [24, 0]]
+</code></pre>
+<p>Key implementation details in Listing 32.1:</p>
+<ul>
+<li><strong>Event expansion.</strong> <code>flat_map</code> projects each <code>[left, right, height]</code> input slice into a stack-allocated
+two-element event array, collecting exactly <code>2n</code> entries into <code>events</code>.</li>
+<li><strong>Unstable sorting.</strong> Calling <code>sort_unstable()</code> avoids auxiliary merge buffers without sacrificing correctness:
+two events compare equal only when they have identical <code>(x, variant, height)</code> triples, so permuting equal events
+produces identical multiset updates.</li>
+<li><strong>Multiplicity eviction.</strong> In the <code>End(h)</code> branch, <code>active.entry(h).or_default()</code> yields <code>&amp;mut i32</code> to the count
+of height <code>h</code>. Once decrementing brings the count to <code>0</code>, <code>active.remove(&amp;h)</code> purges the key so <code>next_back()</code>
+never observes an expired elevation. The commented alternative expresses the same update through <code>get_mut</code> and
+<code>is_some_and</code>, avoiding an extra entry lookup when the key is guaranteed present.</li>
+<li><strong>Let-chain guard.</strong> The condition <code>if let Some(&amp;curr_max) = active.keys().next_back() &amp;&amp; curr_max != prev_max</code>
+employs a <strong>let chain</strong> (stabilized in Rust 1.88 under the 2024 edition), evaluating the inequality predicate
+strictly when pattern matching succeeds and keeping <code>curr_max</code> bound in the same guard expression.</li>
+</ul>
+<p><strong>Complexity.</strong> Sorting <code>2n</code> event tuples takes O(<em>n</em> log <em>n</em>) time. During the sweep, each event executes one
+B-tree insertion or deletion and one maximum lookup, each costing O(log <em>n</em>) time. Total runtime is therefore
+O(<em>n</em> log <em>n</em>), with O(<em>n</em>) auxiliary memory for the event vector and active multiset.</p>
+<div class="summary" markdown="1">
+<h2 id="summary-28"><a class="header" href="#summary-28">Summary</a></h2>
+<ul>
+<li>A sweep-line algorithm reduces 2D spatial queries to a 1D scan over sorted event points where the active set can
+change; between adjacent events, the sweep-line status stays constant.</li>
+<li>Modeling the skyline as the upper envelope of <em>n</em> rectangles turns the <code>2n</code> vertical edges into start and end
+events, emitting a key point whenever the active maximum changes.</li>
+<li>Because <code>BinaryHeap</code> lacks O(log <em>n</em>) arbitrary deletion, a reference-counted <code>BTreeMap&lt;i32, i32&gt;</code> provides the
+required ordered multiset operations in O(log <em>n</em>) time, anchored by the permanent ground sentinel <code>(0, 1)</code>.</li>
+<li>Encoding start-before-end, descending start height, and ascending end height into <code>Event</code>’s derived <code>Ord</code>
+guarantees canonical key points at coincident <em>x</em>-coordinates without post-processing.</li>
+<li>The algorithm executes in O(<em>n</em> log <em>n</em>) time and O(<em>n</em>) space.</li>
+</ul>
+</div>
+
+<h2 id="exercises-28"><a class="header" href="#exercises-28">Exercises</a></h2>
+<ol>
+<li>Reimplement <code>get_skyline</code> using a <code>BinaryHeap&lt;i32&gt;</code> paired with lazy deletion: maintain a <code>HashMap&lt;i32, i32&gt;</code> of
+pending retired heights and discard stale entries from the top of the heap before reading the maximum. Verify
+that the seven key points of section 32.4 match exactly, and compare worst-case space against the <code>BTreeMap</code>
+design.</li>
+<li>Swap the declaration order of <code>Start</code> and <code>End</code> in <code>Event</code> and execute the binary on the abutting roofs
+<code>[0, 5, 10]</code> and <code>[5, 8, 10]</code>. Trace how the active set evolves at <code>x = 5</code> and explain each spurious key point
+emitted.</li>
+<li>Apply the sweep-line method to compute the peak concurrency of a set of half-open meeting intervals
+<code>[start, end)</code>. Prove whether an <code>End</code> event at coordinate <code>x</code> must sort before or after a <code>Start</code> event at the
+same coordinate <code>x</code>.</li>
+<li>Extend Listing 32.1 to compute the total union area of the buildings in Figure 32.1 by integrating the
+piecewise-constant skyline <code>H(x)</code> across consecutive key points.</li>
+</ol>
 <div style="break-before: page; page-break-before: always;"></div><img class="plate" src="art/app-a.png" alt="Manual, the goggled dome robot with a clipboard, beside an open manual on a lectern and a brass gear">
 <h1 id="appendix-a-the-rust-cheat-sheet"><a class="header" href="#appendix-a-the-rust-cheat-sheet">Appendix A. The Rust cheat sheet</a></h1>
 <p>This appendix reproduces <code>rust-interview-lab/src/bin/RUST_CHEATSHEET.md</code>, a reference sheet of compiler diagnostics and Rust idioms that caused the most friction during the construction of the lab. Its embedded study method remains the most effective way to use it: read a section, close the file, and reproduce the idioms from memory.</p>
@@ -37789,7 +38846,7 @@ fn main() {
     print_list(&amp;merged);
 }</code></pre>
 <div class="summary" markdown="1">
-<h2 id="summary-27"><a class="header" href="#summary-27">Summary</a></h2>
+<h2 id="summary-29"><a class="header" href="#summary-29">Summary</a></h2>
 <ul>
 <li>Merging two sorted lists moves the smaller front node to the output until one list is empty, in O(a + b).</li>
 <li>Merging k lists one at a time costs O(kN). Pairwise rounds and a heap of heads both cost O(N log k).</li>
@@ -37803,7 +38860,7 @@ every node.</li>
 </ul>
 </div>
 
-<h2 id="exercises-27"><a class="header" href="#exercises-27">Exercises</a></h2>
+<h2 id="exercises-29"><a class="header" href="#exercises-29">Exercises</a></h2>
 <ol>
 <li>Write the “one at a time” merge and time it against listing C.22 on 200 lists of 5,000 nodes each.</li>
 <li>Make <code>merge_two</code> from listing C.5 generic over any <code>T: Ord</code>.</li>
