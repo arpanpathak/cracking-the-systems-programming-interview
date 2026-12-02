@@ -21,15 +21,18 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::hash::Hash;
 
+/// Arena index acting as a safe, stable handle to a node in `LruCache::nodes`.
+type NodeIndex = usize;
+
 /// A single cache entry, linked into the recency list by index.
 struct Node<K, V> {
     /// Retained so we can delete the corresponding map entry when evicting.
     key: K,
     value: V,
     /// Neighbour closer to the MRU end (or `None` if this is `head`).
-    prev: Option<usize>,
+    prev: Option<NodeIndex>,
     /// Neighbour closer to the LRU end (or `None` if this is `tail`).
-    next: Option<usize>,
+    next: Option<NodeIndex>,
 }
 
 /// Fixed-capacity LRU cache.
@@ -37,13 +40,13 @@ pub struct LruCache<K, V> {
     /// Maximum number of entries; `>= 1` (enforced by `new`).
     cap: usize,
     /// Key → arena index. The single source of truth for "is this key cached?".
-    lookup_table: HashMap<K, usize>,
+    lookup_table: HashMap<K, NodeIndex>,
     /// Arena of nodes; indices are the "pointers" of the linked list.
     nodes: Vec<Node<K, V>>,
     /// Arena index of the most recently used entry.
-    head: Option<usize>,
+    head: Option<NodeIndex>,
     /// Arena index of the least recently used entry (next to be evicted).
-    tail: Option<usize>,
+    tail: Option<NodeIndex>,
 }
 
 impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
@@ -63,8 +66,8 @@ impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
     }
 
     /// Unlink node `i` from the list. `i` must currently be linked.
-    fn detach(&mut self, i: usize) {
-        let (prev, next) = (self.nodes[i].prev, self.nodes[i].next);
+    fn detach(&mut self, i: NodeIndex) {
+        let Node { prev, next, .. } = self.nodes[i];
         match prev {
             Some(p) => self.nodes[p].next = next,
             None => self.head = next,
@@ -76,23 +79,32 @@ impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
     }
 
     /// Link node `i` in at the MRU end. `i` must currently be unlinked.
-    fn push_front(&mut self, i: usize) {
+    fn push_front(&mut self, i: NodeIndex) {
         self.nodes[i].prev = None;
         self.nodes[i].next = self.head;
-        match self.head {
-            Some(h) => self.nodes[h].prev = Some(i),
-            None => self.tail = Some(i), // list was empty
+        if let Some(old_head) = self.head {
+            self.nodes[old_head].prev = Some(i);
         }
         self.head = Some(i);
+        self.tail.get_or_insert(i);
     }
 
     /// Promote an already-linked node to MRU.
-    fn promote_to_front(&mut self, i: usize) {
+    fn promote_to_front(&mut self, i: NodeIndex) {
         if self.head == Some(i) {
             return; // already MRU
         }
         self.detach(i);
         self.push_front(i);
+    }
+
+    /// Unlink the LRU (tail) node, remove its key from the lookup table, and
+    /// return its arena slot index for reuse.
+    fn evict(&mut self) -> Option<NodeIndex> {
+        let tail = self.tail?;
+        self.detach(tail);
+        self.lookup_table.remove(&self.nodes[tail].key);
+        Some(tail)
     }
 
     /// Look up `key`, promoting it to MRU on a hit.
@@ -114,37 +126,27 @@ impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
             return;
         }
 
+        let node = Node {
+            key: key.clone(),
+            value,
+            prev: None,
+            next: None,
+        };
+
         // Case 2: room to grow → append a fresh (unlinked) node.
         if self.nodes.len() < self.cap {
             let i = self.nodes.len();
-            self.lookup_table.insert(key.clone(), i);
-            self.nodes.push(Node {
-                key,
-                value,
-                prev: None,
-                next: None,
-            });
+            self.nodes.push(node);
+            self.lookup_table.insert(key, i);
             self.push_front(i);
             return;
         }
 
-        // Case 3: at capacity → reuse the LRU slot.
-        // `tail` is guaranteed to be `Some` here because `cap >= 1` and the
-        // arena is full, but we still handle `None` gracefully.
-        if let Some(i) = self.tail {
-            // Drop the evicted key from the map while the node still holds it.
-            self.lookup_table.remove(&self.nodes[i].key);
-            // Unlink the slot, overwrite it with a fresh node, relink at MRU.
-            self.detach(i);
-            self.nodes[i] = Node {
-                key: key.clone(),
-                value,
-                prev: None,
-                next: None,
-            };
-            self.lookup_table.insert(key, i);
-            self.push_front(i);
-        }
+        // Case 3: at capacity → reuse the evicted LRU slot.
+        let Some(i) = self.evict() else { return };
+        self.nodes[i] = node;
+        self.lookup_table.insert(key, i);
+        self.push_front(i);
     }
 }
 
